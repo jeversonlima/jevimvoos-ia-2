@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#071a35">
-  <title>JevimVoos IA 2.0 — Pesquisa de passagens</title>
+  <title>JevimVoos IA 2.1 — Pesquisa de passagens</title>
   <style>
     :root{color-scheme:light;--navy:#071a35;--blue:#123c70;--gold:#d6ad55;--ink:#172338;--muted:#64748b;--line:#d9e1ec;--paper:#f4f7fb}
     *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
@@ -27,7 +27,7 @@
     .flight-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.flight-airline{font-weight:750}.flight-price{font-size:20px;font-weight:800;color:#123c70;white-space:nowrap}
     .flight-meta{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:12px;font-size:13px}
     .flight-meta small{display:block;color:var(--muted);font-size:11px}.segments{font-size:12px;color:#56657a;margin-top:10px}
-    .booking-list{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:13px}.booking-list a{color:#123c70;font-weight:650}
+    .booking-list{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:13px}.booking-list a{color:#123c70;font-weight:650}.leg-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.leg{background:#f5f8fc;border-radius:9px;padding:10px;font-size:13px}.leg strong{display:block;color:#123c70;margin-bottom:5px}.baggage{font-size:12px;color:#526176;margin-top:10px}.seller-option{padding:9px 0;border-top:1px solid #edf1f6}.seller-option:first-child{border-top:0}.seller-option button{margin-top:6px}@media(max-width:640px){.leg-grid{grid-template-columns:1fr}}
     .actions button:disabled{opacity:.55;cursor:wait}
     @media(max-width:640px){.trip-fields{grid-template-columns:1fr 1fr}.trip-fields .wide{grid-column:span 2}.flight-top{flex-direction:column}.flight-meta{grid-template-columns:1fr 1fr}}
     .actions{display:flex;align-items:center;gap:12px;margin-top:18px;flex-wrap:wrap}button.primary{background:var(--navy);color:#fff;border:0;border-radius:10px;padding:12px 18px;font:inherit;font-weight:700;cursor:pointer}button.primary:hover{background:#123c70}
@@ -36,7 +36,7 @@
   </style>
 </head>
 <body>
-<header><div class="wrap brand"><div class="mark" aria-hidden="true">✈</div><div><h1>JevimVoos IA 2.0</h1><p class="tag">Seu agente inteligente de viagens · Pesquisa nacional e internacional</p></div></div></header>
+<header><div class="wrap brand"><div class="mark" aria-hidden="true">✈</div><div><h1>JevimVoos IA 2.1</h1><p class="tag">Seu agente inteligente de viagens · Pesquisa nacional e internacional</p></div></div></header>
 <main class="wrap">
   <section class="panel" aria-labelledby="form-title">
     <h2 id="form-title">Formulário Inteligente de Pesquisa de Passagens Aéreas</h2>
@@ -73,7 +73,7 @@
       <div class="actions"><button class="primary" id="search-flights" type="submit">Pesquisar passagens</button></div>
       <section class="results" id="flight-results" aria-live="polite"></section>
     </form>
-    <div class="note">O catálogo usa dados abertos do OurAirports. A pesquisa de tarifas usa SerpApi / Google Flights quando a chave gratuita estiver configurada no servidor. O plano gratuito tem franquia mensal limitada. A busca atual usa datas exatas; flexibilidade de ±3 dias e validação detalhada de bagagem ainda serão adicionadas. Preços e bagagem devem ser confirmados no vendedor.</div>
+    <div class="note">O catálogo usa dados abertos do OurAirports. A pesquisa de tarifas usa SerpApi / Google Flights quando a chave gratuita estiver configurada no servidor. O plano gratuito tem franquia mensal limitada. Versão 2.1: viagens de ida e volta consultam opções de retorno após a seleção do voo de ida. Opções de vendedores e detalhes de bagagem são exibidos quando o provedor os disponibiliza. Flexibilidade de ±3 dias ainda não está implementada. Preços, bagagem e disponibilidade devem ser confirmados no vendedor.</div>
   </section>
 </main>
 <script>
@@ -128,25 +128,70 @@
   function duration(minutes){if(!Number.isFinite(Number(minutes)))return "Não informada";const h=Math.floor(minutes/60),m=minutes%60;return h+"h "+String(m).padStart(2,"0")+"min";}
   function renderResults(data){
     const heading=document.createElement("h3");heading.textContent="Resultados encontrados";results.appendChild(heading);
-    if(!data.results?.length){results.innerHTML+='<p class="note">O provedor não retornou voos para esses critérios. Tente outras datas ou aceite mais escalas.</p>';return;}
+    if(!data.results?.length){
+      results.innerHTML+='<p class="note">'+(data.return_selection&&!data.return_selection.completed?'O provedor não conseguiu concluir a seleção dos voos de retorno. Tente novamente ou consulte a pesquisa geral no Google Flights.':'O provedor não retornou voos para esses critérios. Tente outras datas ou aceite mais escalas.')+'</p>';
+      return;
+    }
+    if(data.return_selection&&!data.return_selection.completed){
+      const warning=document.createElement("p");warning.className="note";warning.textContent="A seleção de retorno foi parcial. Confira se cada opção contém os dois trechos antes de considerar o preço como total.";results.appendChild(warning);
+    }
     data.results.forEach(flight=>{
       const card=document.createElement("article");card.className="flight-card";
-      const depart=flight.departure?.time||"Horário não informado", arrive=flight.arrival?.time||"Horário não informado";
       const stops=flight.stops===0?"Direto":flight.stops+" escala(s)";
+      const price=flight.price==null?"Preço total não informado":money(flight.price,flight.currency);
       const numbers=(flight.flight_numbers||[]).join(", ");
-      const baggage=flight.baggage_information?.length?flight.baggage_information.join(" · "):"Não informado pelo provedor";
-      card.innerHTML='<div class="flight-top"><div><div class="flight-airline">'+escapeHtml(flight.airline)+'</div><div class="segments">'+escapeHtml(numbers)+'</div></div><div class="flight-price">'+escapeHtml(money(flight.price,flight.currency))+'</div></div><div class="flight-meta"><div><small>SAÍDA</small>'+escapeHtml(depart)+'</div><div><small>CHEGADA</small>'+escapeHtml(arrive)+'</div><div><small>DURAÇÃO / ESCALAS</small>'+escapeHtml(duration(flight.total_duration_minutes))+' · '+escapeHtml(stops)+'</div></div><div class="segments">Bagagem: '+escapeHtml(baggage)+'</div><div class="booking-list" data-booking></div>';
+      const baggage=flight.baggage_information?.length?flight.baggage_information.join(" · "):"Detalhes não informados pelo provedor";
+      card.innerHTML='<div class="flight-top"><div><div class="flight-airline">'+escapeHtml(flight.airline)+'</div><div class="segments">'+escapeHtml(numbers)+'</div></div><div class="flight-price">'+escapeHtml(price)+'</div></div>';
+      if(flight.trip_type==="round-trip"&&flight.outbound&&flight.return){
+        const leg=(label,item)=>'<div class="leg"><strong>'+label+'</strong><div><b>Saída:</b> '+escapeHtml(item.departure?.time||"Não informada")+'</div><div><b>Chegada:</b> '+escapeHtml(item.arrival?.time||"Não informada")+'</div><div><b>Duração:</b> '+escapeHtml(duration(item.total_duration_minutes))+' · '+escapeHtml(item.stops===0?"Direto":item.stops+" escala(s)")+'</div><div><b>Voos:</b> '+escapeHtml((item.flight_numbers||[]).join(", ")||"Não informado")+'</div></div>';
+        card.insertAdjacentHTML("beforeend",'<div class="leg-grid">'+leg("IDA",flight.outbound)+leg("VOLTA",flight.return)+'</div>');
+      }else{
+        const depart=flight.departure?.time||"Horário não informado",arrive=flight.arrival?.time||"Horário não informado";
+        card.insertAdjacentHTML("beforeend",'<div class="flight-meta"><div><small>SAÍDA</small>'+escapeHtml(depart)+'</div><div><small>CHEGADA</small>'+escapeHtml(arrive)+'</div><div><small>DURAÇÃO / ESCALAS</small>'+escapeHtml(duration(flight.total_duration_minutes))+' · '+escapeHtml(stops)+'</div></div>');
+      }
+      card.insertAdjacentHTML("beforeend",'<div class="baggage">Bagagem: '+escapeHtml(baggage)+'</div><div class="booking-list" data-booking></div>');
       if(flight.booking_token){
-        const button=document.createElement("button");button.type="button";button.className="primary";button.textContent="Ver opções de compra";
-        button.addEventListener("click",async()=>{button.disabled=true;button.textContent="Consultando vendedores…";const box=card.querySelector("[data-booking]");try{const response=await fetch("/api/flights/booking-options",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({booking_token:flight.booking_token})});const info=await response.json();if(!response.ok||!info.ok)throw new Error(info.error||"Opções de compra indisponíveis.");box.innerHTML=info.booking_options.length?info.booking_options.map(option=>'<p><a href="'+escapeHtml(option.url)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(option.seller)+' — '+escapeHtml(money(option.price,option.currency))+'</a></p>').join(""):"O provedor não retornou links de vendedores para esta opção.";if(info.baggage_prices)box.innerHTML+='<p>Bagagem: '+escapeHtml(JSON.stringify(info.baggage_prices))+'</p>';}catch(error){box.textContent=error.message;}finally{button.disabled=false;button.textContent="Consultar opções de compra";}});
+        const button=document.createElement("button");button.type="button";button.className="primary";button.textContent="Ver opções de compra e bagagem";
+        button.addEventListener("click",async()=>{
+          button.disabled=true;button.textContent="Consultando vendedores…";
+          const box=card.querySelector("[data-booking]");
+          try{
+            const response=await fetch("/api/flights/booking-options",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({booking_token:flight.booking_token})});
+            const info=await response.json();if(!response.ok||!info.ok)throw new Error(info.error||"Opções de compra indisponíveis.");
+            box.innerHTML="";
+            if(info.booking_options?.length){
+              info.booking_options.forEach(option=>{
+                const row=document.createElement("div");row.className="seller-option";
+                const title=document.createElement("strong");title.textContent=option.seller+" · "+option.leg+" · "+money(option.price,option.currency);row.appendChild(title);
+                if(option.direct_url){const a=document.createElement("a");a.href=option.direct_url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="Abrir página do vendedor";row.appendChild(document.createElement("br"));row.appendChild(a);}
+                if(option.booking_action){
+                  const actionButton=document.createElement("button");actionButton.type="button";actionButton.className="primary";actionButton.textContent="Continuar para opções no Google";
+                  actionButton.addEventListener("click",()=>{
+                    const action=option.booking_action;
+                    const target=document.createElement("form");target.method="POST";target.action=action.url;target.target="_blank";target.enctype="application/x-www-form-urlencoded";
+                    new URLSearchParams(action.post_data).forEach((value,key)=>{const input=document.createElement("input");input.type="hidden";input.name=key;input.value=value;target.appendChild(input);});
+                    document.body.appendChild(target);target.submit();target.remove();
+                  });
+                  row.appendChild(document.createElement("br"));row.appendChild(actionButton);
+                }
+                if(option.baggage_prices?.length){const bag=document.createElement("div");bag.className="baggage";bag.textContent="Bagagem: "+JSON.stringify(option.baggage_prices);row.appendChild(bag);}
+                box.appendChild(row);
+              });
+            }else{box.textContent="O provedor não retornou links individuais para esta opção. Use o link geral do Google Flights, quando disponível.";}
+            if(info.baggage?.information?.length){const detail=document.createElement("p");detail.className="baggage";detail.textContent="Regras informadas: "+info.baggage.information.join(" · ");box.appendChild(detail);}
+            if(info.baggage_prices){const detail=document.createElement("p");detail.className="baggage";detail.textContent="Preços/política de bagagem: "+JSON.stringify(info.baggage_prices);box.appendChild(detail);}
+            if(info.baggage?.status==="not_returned_by_provider"){const detail=document.createElement("p");detail.className="baggage";detail.textContent="O provedor não disponibilizou detalhes de bagagem para este itinerário.";box.appendChild(detail);}
+          }catch(error){box.textContent=error.message;}
+          finally{button.disabled=false;button.textContent="Atualizar opções de compra e bagagem";}
+        });
         card.querySelector("[data-booking]").appendChild(button);
       }else{
-        card.querySelector("[data-booking]").textContent="Link individual de compra não retornado nesta opção.";
+        card.querySelector("[data-booking]").textContent="O provedor não forneceu token de compra individual para esta opção.";
       }
       results.appendChild(card);
     });
     if(data.provider_search_url){const link=document.createElement("a");link.href=data.provider_search_url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Abrir pesquisa no Google Flights";results.appendChild(link);}
-    const note=document.createElement("p");note.className="note";note.textContent=data.note||"Preços e disponibilidade devem ser confirmados no vendedor.";results.appendChild(note);
+    const note=document.createElement("p");note.className="note";note.textContent=data.note||"Preços, disponibilidade e bagagem devem ser confirmados no vendedor.";results.appendChild(note);
   }
 })();
 </script>
