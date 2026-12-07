@@ -197,7 +197,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "GET" && path === "/" && env.ASSETS) return env.ASSETS.fetch(request);
-    if (request.method === "GET" && path === "/api/health") return json({ ok: true, service: "jevimvoos-ia-2", version: "2.1.0", status: "online", timestamp: new Date().toISOString() });
+    if (request.method === "GET" && path === "/api/health") return json({ ok: true, service: "jevimvoos-ia-2", version: "2.1.1", status: "online", timestamp: new Date().toISOString() });
     if (request.method === "GET" && path === "/api/db-check") {
       const config = supabaseConfig(env);
       if (!config) return json({ ok: false, service: "supabase", status: "not_configured", message: "Verifique SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY nas configurações do Worker." }, 503);
@@ -276,7 +276,7 @@ export default {
         if (!candidates.length || !results.length) returnSelectionIncomplete = true;
       }
       return json({
-        ok: true, provider: "SerpApi / Google Flights", live_search: true, version: "2.1.0",
+        ok: true, provider: "SerpApi / Google Flights", live_search: true, version: "2.1.1",
         searched_at: new Date().toISOString(), search: q, count: results.length, results,
         return_selection: q.tripType === "round-trip" ? { completed: !returnSelectionIncomplete && results.length > 0, provider_requests: returnSearches, outbound_candidates_checked: Math.min(outboundFlights.length, 3) } : null,
         price_insights: raw.price_insights || null,
