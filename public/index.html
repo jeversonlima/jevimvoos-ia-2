@@ -100,11 +100,26 @@
   window.addEventListener("pageshow",()=>{setTimeout(clearAirportFields,0);});
   const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
   // Apresenta nomes do catálogo OurAirports em português sem alterar códigos IATA.
-  const cityTranslations={"Lisbon":"Lisboa","London":"Londres","Munich":"Munique","Vienna":"Viena","Prague":"Praga","Rome":"Roma","Athens":"Atenas","Copenhagen":"Copenhague","Warsaw":"Varsóvia","Seville":"Sevilha","Florence":"Florença","Milan":"Milão","Brussels":"Bruxelas","Zurich":"Zurique","Geneva":"Genebra","New York":"Nova York"};
-  const airportTranslations={"Lisbon Humberto Delgado Airport":"Aeroporto Humberto Delgado","London Heathrow Airport":"Aeroporto de Londres Heathrow","London Gatwick Airport":"Aeroporto de Londres Gatwick","John F Kennedy International Airport":"Aeroporto Internacional John F. Kennedy"};
+  // Dicionário local amplo de cidades internacionais em português brasileiro.
+  const cityTranslations={
+    "Lisbon":"Lisboa","London":"Londres","Manchester":"Manchester","Edinburgh":"Edimburgo","Glasgow":"Glasgow","Dublin":"Dublin","Munich":"Munique","Vienna":"Viena","Prague":"Praga","Rome":"Roma","Athens":"Atenas","Copenhagen":"Copenhague","Warsaw":"Varsóvia","Seville":"Sevilha","Florence":"Florença","Milan":"Milão","Brussels":"Bruxelas","Zurich":"Zurique","Geneva":"Genebra","New York":"Nova York",
+    "Paris":"Paris","Marseille":"Marselha","Lyon":"Lyon","Barcelona":"Barcelona","Madrid":"Madri","Valencia":"Valência","Amsterdam":"Amsterdã","The Hague":"Haia","Rotterdam":"Roterdã","Berlin":"Berlim","Cologne":"Colônia","Dusseldorf":"Düsseldorf","Hamburg":"Hamburgo","Budapest":"Budapeste","Bucharest":"Bucareste","Belgrade":"Belgrado","Zagreb":"Zagreb","Ljubljana":"Liubliana","Sofia":"Sófia","Istanbul":"Istambul","Moscow":"Moscou","Saint Petersburg":"São Petersburgo","Kyiv":"Kiev","Helsinki":"Helsinque","Stockholm":"Estocolmo","Reykjavik":"Reiquiavique",
+    "Beijing":"Pequim","Shanghai":"Xangai","Guangzhou":"Cantão","Tokyo":"Tóquio","Osaka":"Osaca","Seoul":"Seul","Taipei":"Taipé","Singapore":"Singapura","Jakarta":"Jacarta","Hanoi":"Hanói","Ho Chi Minh City":"Cidade de Ho Chi Minh","New Delhi":"Nova Délhi","Kathmandu":"Catmandu",
+    "Jeddah":"Gidá","Riyadh":"Riade","Amman":"Amã","Marrakesh":"Marraquexe","Tunis":"Túnis","Algiers":"Argel","Nairobi":"Nairóbi","Addis Ababa":"Adis Abeba","Johannesburg":"Joanesburgo","Cape Town":"Cidade do Cabo","Accra":"Acra",
+    "Los Angeles":"Los Angeles","San Francisco":"São Francisco","Mexico City":"Cidade do México","Cancun":"Cancún","Toronto":"Toronto","Montreal":"Montreal","Sao Paulo":"São Paulo","Bogota":"Bogotá","Medellin":"Medellín","Montevideo":"Montevidéu","Panama City":"Cidade do Panamá","San Jose":"San José","Guatemala City":"Cidade da Guatemala"
+  };
+  const airportTranslations={"Lisbon Humberto Delgado Airport":"Aeroporto Humberto Delgado","London Heathrow Airport":"Aeroporto de Londres Heathrow","London Gatwick Airport":"Aeroporto de Londres Gatwick","John F Kennedy International Airport":"Aeroporto Internacional John F. Kennedy","Paris Charles de Gaulle Airport":"Aeroporto de Paris-Charles de Gaulle","Paris-Orly Airport":"Aeroporto de Paris-Orly","Amsterdam Airport Schiphol":"Aeroporto de Amsterdã-Schiphol","Tokyo Haneda Airport":"Aeroporto de Tóquio-Haneda","Dubai International Airport":"Aeroporto Internacional de Dubai","Singapore Changi Airport":"Aeroporto de Singapura-Changi"};
   const regionNames=new Intl.DisplayNames(["pt-BR"],{type:"region"});
+  const citySearchAliases=Object.fromEntries(Object.entries(cityTranslations).map(([english,portuguese])=>[portuguese.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("pt-BR"),english]));
   function localizedCity(value){return cityTranslations[value]||value||"";}
-  function localizedAirport(value){let name=airportTranslations[value]||value||"";return name.replace(/International Airport$/i,"Aeroporto Internacional").replace(/International\s+Airport$/i,"Aeroporto Internacional").replace(/Airport$/i,"Aeroporto").replace(/\s{2,}/g," ");}
+  function localizedAirport(value){
+    const raw=value||"";
+    if(airportTranslations[raw])return airportTranslations[raw];
+    const name=raw.replace(/\\s{2,}/g," ").trim();
+    if(/International Airport$/i.test(name))return "Aeroporto Internacional de "+name.replace(/\\s+International Airport$/i,"");
+    if(/Airport$/i.test(name))return "Aeroporto de "+name.replace(/\\s+Airport$/i,"");
+    return name;
+  }
   function localizedCountry(airport){try{return airport.country_code?regionNames.of(airport.country_code):airport.country;}catch{return airport.country;}}
   function airportLabel(airport){return localizedCity(airport.city)+" — "+localizedAirport(airport.name)+" ("+airport.iata_code+")";}
   function close(field){field.list.hidden=true;field.input.setAttribute("aria-expanded","false");}
@@ -119,9 +134,8 @@
     const q=field.input.value.trim();field.code.value="";field.selected.textContent="";
     if(q.length<2){close(field);status.textContent="Digite pelo menos 2 caracteres.";return;}
     status.textContent="Buscando aeroportos…";
-    const searchAliases={"lisboa":"Lisbon","londres":"London","munique":"Munich","viena":"Vienna","praga":"Prague","roma":"Rome","atenas":"Athens","copenhague":"Copenhagen","varsovia":"Warsaw","sevilha":"Seville","florenca":"Florence","milao":"Milan","bruxelas":"Brussels","zurique":"Zurich","genebra":"Geneva","nova york":"New York"};
     const normalizedQuery=q.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("pt-BR");
-    const providerQuery=searchAliases[normalizedQuery]||q;
+    const providerQuery=citySearchAliases[normalizedQuery]||q;
     try{const response=await fetch("/api/airports?q="+encodeURIComponent(providerQuery),{headers:{accept:"application/json"}});const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||"Falha na pesquisa.");render(field,result.data);status.textContent=result.count+" sugestão(ões) encontradas.";}
     catch(error){close(field);status.textContent=error.message||"Não foi possível pesquisar aeroportos.";}
   }
