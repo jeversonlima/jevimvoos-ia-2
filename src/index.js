@@ -47,6 +47,10 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
+    if (request.method === "GET" && path === "/" && env.ASSETS) {
+      return env.ASSETS.fetch(request);
+    }
+
     if (request.method === "GET" && path === "/api/health") {
       return json({
         ok: true,
