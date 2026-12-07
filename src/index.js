@@ -290,9 +290,26 @@ export default {
       let body;
       try { body = await request.json(); } catch { return json({ ok: false, error: "Corpo JSON inválido." }, 400); }
       const bookingToken = String(body.booking_token || "").trim();
+      const context = body.search_context || {};
+      const origin = String(context.origin || "").trim().toUpperCase();
+      const destination = String(context.destination || "").trim().toUpperCase();
+      const departureDate = String(context.departureDate || "").trim();
+      const returnDate = String(context.returnDate || "").trim();
+      const tripType = context.tripType === "one-way" ? "one-way" : "round-trip";
       if (!bookingToken || bookingToken.length > 12000) return json({ ok: false, error: "booking_token inválido." }, 400);
+      if (!isIata(origin) || !isIata(destination) || origin === destination || !isDate(departureDate) || (tripType === "round-trip" && (!isDate(returnDate) || returnDate < departureDate))) {
+        return json({ ok: false, error: "Contexto da pesquisa ausente ou inválido. Faça uma nova pesquisa e tente novamente." }, 400);
+      }
       if (!env.SERPAPI_API_KEY) return json({ ok: false, status: "provider_credentials_required" }, 503);
-      const result = await serpApiRequest({ booking_token: bookingToken, currency: "BRL", gl: "br", hl: "pt-BR" }, env);
+      const bookingParams = {
+        departure_id: origin, arrival_id: destination, outbound_date: departureDate,
+        type: tripType === "one-way" ? "2" : "1",
+        booking_token: bookingToken, currency: "BRL", gl: "br", hl: "pt-BR",
+        adults: Number(context.adults || 1), children: Number(context.children || 0),
+        travel_class: ({ economy: "1", premium_economy: "2", business: "3", first: "4" })[context.travelClass] || "1"
+      };
+      if (tripType === "round-trip") bookingParams.return_date = returnDate;
+      const result = await serpApiRequest(bookingParams, env);
       if (result.error) return json({ ok: false, status: "provider_error", error: result.error }, 502);
       const raw = result.data;
       const options = (raw.booking_options || []).flatMap(option => normalizeBookingOption(option, raw.search_parameters?.currency || "BRL"));
