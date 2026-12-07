@@ -184,11 +184,49 @@ function normalizeBookingOption(option, rawCurrency) {
   });
 }
 
+function flattenBaggageText(value, output = []) {
+  if (typeof value === "string" || typeof value === "number") output.push(String(value));
+  else if (Array.isArray(value)) value.forEach(item => flattenBaggageText(item, output));
+  else if (value && typeof value === "object") Object.values(value).forEach(item => flattenBaggageText(item, output));
+  return output;
+}
+
+function normalizeBaggageItems(values) {
+  const unique = [...new Set(values.map(value => String(value).trim()).filter(Boolean))];
+  return unique.map(sourceText => {
+    const text = sourceText.toLowerCase();
+    let type = "unspecified", label = "Regra de bagagem não classificada";
+    if (/personal item|small bag|under.?seat|item pessoal|artigo pessoal|bolsa pequena|mochila/.test(text)) {
+      type = "personal_item"; label = "Item pessoal (bolsa pequena ou mochila)";
+    } else if (/carry.?on|cabin bag|hand baggage|hand luggage|bagagem de mão|mala de cabine/.test(text)) {
+      type = "cabin_bag"; label = "Bagagem de mão (mala de cabine)";
+    } else if (/checked|hold baggage|hold luggage|checked bag|bagagem despachada|mala despachada/.test(text)) {
+      type = "checked_bag"; label = "Bagagem despachada";
+    }
+    const quantityMatch = text.match(/(?:^|\\b)(\\d+)\\s*(?:free\\s*)?(?:carry.?on|cabin|checked|bag|baggage|luggage)/i)
+      || text.match(/(?:carry.?on|cabin|checked|bag|baggage|luggage)\\s*(?:x|:)?\\s*(\\d+)/i);
+    const quantity = quantityMatch ? Number(quantityMatch[1]) : null;
+    const included = /free|included|complimentary|grátis|gratuita|inclu[ií]d[oa]/i.test(text) ? true
+      : /not included|excluded|extra charge|additional fee|custo adicional|não inclu[ií]d[oa]/i.test(text) ? false : null;
+    const priceMatch = sourceText.match(/(?:R\\$|US\\$|\\$|€|£)\\s?\\d+(?:[.,]\\d{1,2})?/);
+    return { type, label, quantity, included, price_text: priceMatch?.[0] || null, source_text: sourceText };
+  });
+}
+
 function baggageSummary(selectedFlights, baggagePrices) {
   const segments = (selectedFlights || []).flatMap(flight => flight.flights || []);
   const extensions = [...(selectedFlights || []).flatMap(flight => flight.extensions || []), ...segments.flatMap(segment => segment.extensions || [])];
-  const text = [...new Set(extensions.filter(item => /bagagem|baggage|carry.?on|checked|personal item|mala/i.test(String(item))))];
-  return { information: text, prices: baggagePrices || null, status: text.length || baggagePrices ? "provider_details_available" : "not_returned_by_provider" };
+  const relevant = extensions.filter(item => /bagagem|baggage|carry.?on|checked|personal item|mala|luggage|cabin bag/i.test(String(item)));
+  const priceTexts = flattenBaggageText(baggagePrices).filter(item => /bag|baggage|carry.?on|checked|personal item|luggage|free|included|\\$|R\\$|€|£/i.test(item));
+  const categories = normalizeBaggageItems([...relevant, ...priceTexts]);
+  const recognized = categories.filter(item => item.type !== "unspecified");
+  return {
+    information: [...new Set(relevant.map(String))],
+    prices: baggagePrices || null,
+    categories: recognized,
+    unclassified: categories.filter(item => item.type === "unspecified"),
+    status: recognized.length ? (categories.some(item => item.type === "unspecified") ? "partial" : "provider_details_available") : "not_returned_by_provider"
+  };
 }
 
 export default {
@@ -197,7 +235,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "GET" && path === "/" && env.ASSETS) return env.ASSETS.fetch(request);
-    if (request.method === "GET" && path === "/api/health") return json({ ok: true, service: "jevimvoos-ia-2", version: "2.1.1", status: "online", timestamp: new Date().toISOString() });
+    if (request.method === "GET" && path === "/api/health") return json({ ok: true, service: "jevimvoos-ia-2", version: "2.2.0", status: "online", timestamp: new Date().toISOString() });
     if (request.method === "GET" && path === "/api/db-check") {
       const config = supabaseConfig(env);
       if (!config) return json({ ok: false, service: "supabase", status: "not_configured", message: "Verifique SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY nas configurações do Worker." }, 503);
@@ -276,7 +314,7 @@ export default {
         if (!candidates.length || !results.length) returnSelectionIncomplete = true;
       }
       return json({
-        ok: true, provider: "SerpApi / Google Flights", live_search: true, version: "2.1.1",
+        ok: true, provider: "SerpApi / Google Flights", live_search: true, version: "2.2.0",
         searched_at: new Date().toISOString(), search: q, count: results.length, results,
         return_selection: q.tripType === "round-trip" ? { completed: !returnSelectionIncomplete && results.length > 0, provider_requests: returnSearches, outbound_candidates_checked: Math.min(outboundFlights.length, 3) } : null,
         price_insights: raw.price_insights || null,
