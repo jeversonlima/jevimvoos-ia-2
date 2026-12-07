@@ -20,6 +20,16 @@
     .suggestions[hidden]{display:none}.option{display:block;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid #edf1f6;padding:11px 13px;cursor:pointer;color:var(--ink);font:inherit}
     .option:hover,.option:focus{background:#f0f5fb;outline:none}.option:last-child{border-bottom:0}.airport-line{display:flex;justify-content:space-between;gap:10px;align-items:center}.airport-city{font-weight:700}.code{font-weight:750;color:#123c70;background:#eaf1fa;border-radius:6px;padding:2px 7px;font-size:13px;white-space:nowrap}
     .airport-name{display:block;color:var(--muted);font-size:12px;margin-top:2px}.status{margin-top:18px;min-height:22px;color:var(--muted);font-size:13px}
+    .trip-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:20px}
+    .trip-fields label{display:block;font-weight:650;margin-bottom:7px}.trip-fields input,.trip-fields select{width:100%;height:46px;border:1px solid #bac7d8;border-radius:10px;padding:0 10px;font:inherit;background:#fff;color:var(--ink)}
+    .trip-fields .wide{grid-column:span 2}.results{margin-top:26px}.results h3{margin:0 0 14px;font-size:18px}
+    .flight-card{border:1px solid var(--line);border-radius:13px;padding:15px;margin:12px 0;background:#fff}
+    .flight-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.flight-airline{font-weight:750}.flight-price{font-size:20px;font-weight:800;color:#123c70;white-space:nowrap}
+    .flight-meta{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:12px;font-size:13px}
+    .flight-meta small{display:block;color:var(--muted);font-size:11px}.segments{font-size:12px;color:#56657a;margin-top:10px}
+    .booking-list{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:13px}.booking-list a{color:#123c70;font-weight:650}
+    .actions button:disabled{opacity:.55;cursor:wait}
+    @media(max-width:640px){.trip-fields{grid-template-columns:1fr 1fr}.trip-fields .wide{grid-column:span 2}.flight-top{flex-direction:column}.flight-meta{grid-template-columns:1fr 1fr}}
     .actions{display:flex;align-items:center;gap:12px;margin-top:18px;flex-wrap:wrap}button.primary{background:var(--navy);color:#fff;border:0;border-radius:10px;padding:12px 18px;font:inherit;font-weight:700;cursor:pointer}button.primary:hover{background:#123c70}
     .selected{font-size:13px;color:#176044}.note{margin-top:22px;padding:13px 15px;background:#f5f8fc;border-radius:10px;color:#59677a;font-size:13px}
     @media(max-width:640px){.grid{grid-template-columns:1fr}.panel{padding:18px}.suggestions{top:82px}}
@@ -50,10 +60,20 @@
           <div class="selected" id="destination-selected" aria-live="polite"></div>
         </div>
       </div>
+      <div class="trip-fields">
+        <div><label for="trip-type">Tipo de viagem</label><select id="trip-type"><option value="round-trip">Ida e volta</option><option value="one-way">Somente ida</option></select></div>
+        <div><label for="departure-date">Data de ida</label><input id="departure-date" type="date" required></div>
+        <div id="return-date-wrap"><label for="return-date">Data de volta</label><input id="return-date" type="date" required></div>
+        <div><label for="adults">Adultos</label><input id="adults" type="number" min="1" max="9" value="1" required></div>
+        <div><label for="children">Crianças</label><input id="children" type="number" min="0" max="8" value="0"></div>
+        <div><label for="travel-class">Classe</label><select id="travel-class"><option value="economy">Econômica</option><option value="premium_economy">Premium econômica</option><option value="business">Executiva</option><option value="first">Primeira classe</option></select></div>
+        <div><label for="stops">Escalas</label><select id="stops"><option value="any">Aceito escalas</option><option value="nonstop">Somente direto</option><option value="one_stop_or_less">Até 1 escala</option><option value="two_stops_or_less">Até 2 escalas</option></select></div>
+      </div>
       <div class="status" id="form-status" role="status" aria-live="polite">Os campos começam vazios, como solicitado.</div>
-      <div class="actions"><button class="primary" type="submit">Validar aeroportos</button></div>
+      <div class="actions"><button class="primary" id="search-flights" type="submit">Pesquisar passagens</button></div>
+      <section class="results" id="flight-results" aria-live="polite"></section>
     </form>
-    <div class="note">O catálogo usa dados abertos do OurAirports. A seleção dos aeroportos está integrada à API do JevimVoos; a pesquisa de tarifas reais será habilitada quando um provedor de voos for conectado.</div>
+    <div class="note">O catálogo usa dados abertos do OurAirports. A pesquisa de tarifas usa a SerpApi / Google Flights quando a chave gratuita estiver configurada no servidor. O plano gratuito tem franquia mensal limitada. Preços e bagagem devem ser confirmados no vendedor.</div>
   </section>
 </main>
 <script>
@@ -62,54 +82,72 @@
     {key:"origin", input:document.getElementById("origin-search"), code:document.getElementById("origin-code"), list:document.getElementById("origin-list"), selected:document.getElementById("origin-selected")},
     {key:"destination", input:document.getElementById("destination-search"), code:document.getElementById("destination-code"), list:document.getElementById("destination-list"), selected:document.getElementById("destination-selected")}
   ];
-  const status = document.getElementById("form-status");
-  const timers = new Map();
-  const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const status=document.getElementById("form-status"), results=document.getElementById("flight-results"), submit=document.getElementById("search-flights");
+  const timers=new Map();
+  const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
   function close(field){field.list.hidden=true;field.input.setAttribute("aria-expanded","false");}
-  function choose(field, airport){
-    field.code.value=airport.iata_code;
-    field.input.value=airport.city + " — " + airport.name + " (" + airport.iata_code + ")";
-    field.selected.textContent="Aeroporto selecionado · "+airport.iata_code+" · "+airport.country;
-    close(field);
-    status.textContent="Aeroporto confirmado: "+airport.city+" ("+airport.iata_code+").";
-  }
-  function render(field, airports){
+  function choose(field,airport){field.code.value=airport.iata_code;field.input.value=airport.city+" — "+airport.name+" ("+airport.iata_code+")";field.selected.textContent="Aeroporto selecionado · "+airport.iata_code+" · "+airport.country;close(field);status.textContent="Aeroporto confirmado: "+airport.city+" ("+airport.iata_code+").";}
+  function render(field,airports){
     if(!airports.length){field.list.innerHTML='<div class="option">Nenhum aeroporto encontrado.</div>';field.list.hidden=false;field.input.setAttribute("aria-expanded","true");return;}
     field.list.innerHTML=airports.map((a,i)=>'<button type="button" class="option" role="option" data-index="'+i+'"><span class="airport-line"><span class="airport-city">'+escapeHtml(a.city)+', '+escapeHtml(a.country)+'</span><span class="code">'+escapeHtml(a.iata_code)+'</span></span><span class="airport-name">'+escapeHtml(a.name)+'</span></button>').join("");
     field.list.hidden=false;field.input.setAttribute("aria-expanded","true");
     [...field.list.querySelectorAll("button[data-index]")].forEach((button,i)=>button.addEventListener("click",()=>choose(field,airports[i])));
   }
-  async function search(field){
-    const q=field.input.value.trim();
-    field.code.value="";field.selected.textContent="";
+  async function searchAirports(field){
+    const q=field.input.value.trim();field.code.value="";field.selected.textContent="";
     if(q.length<2){close(field);status.textContent="Digite pelo menos 2 caracteres.";return;}
     status.textContent="Buscando aeroportos…";
-    try{
-      const response=await fetch("/api/airports?q="+encodeURIComponent(q),{headers:{accept:"application/json"}});
-      const result=await response.json();
-      if(!response.ok||!result.ok)throw new Error(result.error||"Falha na pesquisa.");
-      render(field,result.data);
-      status.textContent=result.count+" sugestão(ões) encontradas.";
-    }catch(error){close(field);status.textContent=error.message||"Não foi possível pesquisar aeroportos.";}
+    try{const response=await fetch("/api/airports?q="+encodeURIComponent(q),{headers:{accept:"application/json"}});const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||"Falha na pesquisa.");render(field,result.data);status.textContent=result.count+" sugestão(ões) encontradas.";}
+    catch(error){close(field);status.textContent=error.message||"Não foi possível pesquisar aeroportos.";}
   }
   for(const field of fields){
-    field.input.addEventListener("input",()=>{
-      field.code.value="";field.selected.textContent="";
-      clearTimeout(timers.get(field.key));
-      timers.set(field.key,setTimeout(()=>search(field),250));
-    });
-    field.input.addEventListener("keydown",event=>{
-      if(event.key==="Escape")close(field);
-      if(event.key==="Enter"&& !field.list.hidden){const first=field.list.querySelector("button[data-index]");if(first){event.preventDefault();first.click();}}
-    });
+    field.input.addEventListener("input",()=>{field.code.value="";field.selected.textContent="";clearTimeout(timers.get(field.key));timers.set(field.key,setTimeout(()=>searchAirports(field),250));});
+    field.input.addEventListener("keydown",event=>{if(event.key==="Escape")close(field);if(event.key==="Enter"&&!field.list.hidden){const first=field.list.querySelector("button[data-index]");if(first){event.preventDefault();first.click();}}});
     document.addEventListener("click",event=>{if(!field.list.contains(event.target)&&event.target!==field.input)close(field);});
   }
-  document.getElementById("airport-form").addEventListener("submit",event=>{
+  const tripType=document.getElementById("trip-type"), returnWrap=document.getElementById("return-date-wrap"), returnDate=document.getElementById("return-date");
+  tripType.addEventListener("change",()=>{const round=tripType.value==="round-trip";returnWrap.hidden=!round;returnDate.required=round;});
+  document.getElementById("airport-form").addEventListener("submit",async event=>{
     event.preventDefault();
     const missing=fields.find(field=>!field.code.value);
-    if(missing){status.textContent="Selecione uma opção válida para "+(missing.key==="origin"?"a origem":"o destino")+". Não basta digitar o nome.";missing.input.focus();return;}
-    status.textContent="Aeroportos validados: "+fields[0].code.value+" → "+fields[1].code.value+". A seleção está pronta para a etapa de pesquisa de voos.";
+    if(missing){status.textContent="Selecione um aeroporto válido para "+(missing.key==="origin"?"a origem":"o destino")+". Digitar o nome não basta.";missing.input.focus();return;}
+    const departureDate=document.getElementById("departure-date").value;
+    const returnVal=returnDate.value;
+    if(!departureDate||(tripType.value==="round-trip"&&!returnVal)){status.textContent="Informe as datas da viagem.";return;}
+    const body={origin:fields[0].code.value,destination:fields[1].code.value,trip_type:tripType.value,departure_date:departureDate,return_date:returnVal,adults:Number(document.getElementById("adults").value),children:Number(document.getElementById("children").value),travel_class:document.getElementById("travel-class").value,stops:document.getElementById("stops").value};
+    submit.disabled=true;submit.textContent="Pesquisando…";results.innerHTML="";status.textContent="Consultando o provedor de passagens. Aguarde…";
+    try{
+      const response=await fetch("/api/flights/search",{method:"POST",headers:{"content-type":"application/json",accept:"application/json"},body:JSON.stringify(body)});
+      const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.message||data.error||"Não foi possível pesquisar passagens.");
+      status.textContent=data.count+" opção(ões) retornadas por "+data.provider+".";
+      renderResults(data);
+    }catch(error){status.textContent=error.message||"Falha na pesquisa.";results.innerHTML='<p class="note">'+escapeHtml(error.message)+'</p>';}
+    finally{submit.disabled=false;submit.textContent="Pesquisar passagens";}
   });
+  function money(value,currency){if(value==null)return "Preço não informado";try{return new Intl.NumberFormat("pt-BR",{style:"currency",currency:currency||"BRL"}).format(value);}catch{return String(value)+" "+(currency||"");}}
+  function duration(minutes){if(!Number.isFinite(Number(minutes)))return "Não informada";const h=Math.floor(minutes/60),m=minutes%60;return h+"h "+String(m).padStart(2,"0")+"min";}
+  function renderResults(data){
+    const heading=document.createElement("h3");heading.textContent="Resultados encontrados";results.appendChild(heading);
+    if(!data.results?.length){results.innerHTML+='<p class="note">O provedor não retornou voos para esses critérios. Tente outras datas ou aceite mais escalas.</p>';return;}
+    data.results.forEach(flight=>{
+      const card=document.createElement("article");card.className="flight-card";
+      const depart=flight.departure?.time||"Horário não informado", arrive=flight.arrival?.time||"Horário não informado";
+      const stops=flight.stops===0?"Direto":flight.stops+" escala(s)";
+      const numbers=(flight.flight_numbers||[]).join(", ");
+      const baggage=flight.baggage_information?.length?flight.baggage_information.join(" · "):"Não informado pelo provedor";
+      card.innerHTML='<div class="flight-top"><div><div class="flight-airline">'+escapeHtml(flight.airline)+'</div><div class="segments">'+escapeHtml(numbers)+'</div></div><div class="flight-price">'+escapeHtml(money(flight.price,flight.currency))+'</div></div><div class="flight-meta"><div><small>SAÍDA</small>'+escapeHtml(depart)+'</div><div><small>CHEGADA</small>'+escapeHtml(arrive)+'</div><div><small>DURAÇÃO / ESCALAS</small>'+escapeHtml(duration(flight.total_duration_minutes))+' · '+escapeHtml(stops)+'</div></div><div class="segments">Bagagem: '+escapeHtml(baggage)+'</div><div class="booking-list" data-booking></div>';
+      if(flight.booking_token){
+        const button=document.createElement("button");button.type="button";button.className="primary";button.textContent="Ver opções de compra";
+        button.addEventListener("click",async()=>{button.disabled=true;button.textContent="Consultando vendedores…";const box=card.querySelector("[data-booking]");try{const response=await fetch("/api/flights/booking-options",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({booking_token:flight.booking_token})});const info=await response.json();if(!response.ok||!info.ok)throw new Error(info.error||"Opções de compra indisponíveis.");box.innerHTML=info.booking_options.length?info.booking_options.map(option=>'<p><a href="'+escapeHtml(option.url)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(option.seller)+' — '+escapeHtml(money(option.price,option.currency))+'</a></p>').join(""):"O provedor não retornou links de vendedores para esta opção.";if(info.baggage_prices)box.innerHTML+='<p>Bagagem: '+escapeHtml(JSON.stringify(info.baggage_prices))+'</p>';}catch(error){box.textContent=error.message;}finally{button.disabled=false;button.textContent="Consultar opções de compra";}});
+        card.querySelector("[data-booking]").appendChild(button);
+      }else{
+        card.querySelector("[data-booking]").textContent="Link individual de compra não retornado nesta opção.";
+      }
+      results.appendChild(card);
+    });
+    if(data.provider_search_url){const link=document.createElement("a");link.href=data.provider_search_url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Abrir pesquisa no Google Flights";results.appendChild(link);}
+    const note=document.createElement("p");note.className="note";note.textContent=data.note||"Preços e disponibilidade devem ser confirmados no vendedor.";results.appendChild(note);
+  }
 })();
 </script>
 </body>
