@@ -47,7 +47,9 @@ def download_zip(url):
 def main():
     base = os.environ["SUPABASE_URL"].rstrip("/")
     key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
-    headers = {"apikey": key, "Authorization": f"Bearer {key}", "Accept": "application/json"}
+    headers = {"apikey": key, "Accept": "application/json"}
+    if not key.startswith("sb_secret_"):
+        headers["Authorization"] = f"Bearer {key}"
 
     print("Baixando cidades GeoNames...")
     cities_zip = download_zip(GEONAMES_CITIES)
