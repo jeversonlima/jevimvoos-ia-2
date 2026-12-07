@@ -206,8 +206,8 @@ function normalizeBaggageItems(values) {
     const quantityMatch = text.match(/(?:^|\b)(\d+)\s*(?:free\s*)?(?:carry.?on|cabin|checked|bag|baggage|luggage)/i)
       || text.match(/(?:carry.?on|cabin|checked|bag|baggage|luggage)\s*(?:x|:)?\s*(\d+)/i);
     const quantity = quantityMatch ? Number(quantityMatch[1]) : null;
-    const included = /free|included|complimentary|grátis|gratuita|inclu[ií]d[oa]/i.test(text) ? true
-      : /not included|excluded|extra charge|additional fee|custo adicional|não inclu[ií]d[oa]/i.test(text) ? false : null;
+    const included = /not included|excluded|extra charge|additional fee|custo adicional|não inclu[ií]d[oa]/i.test(text) ? false
+      : /free|included|complimentary|grátis|gratuita|inclu[ií]d[oa]/i.test(text) ? true : null;
     const priceMatch = sourceText.match(/(?:R\$|US\$|\$|€|£)\s?\d+(?:[.,]\d{1,2})?/);
     return { type, label, quantity, included, price_text: priceMatch?.[0] || null, source_text: sourceText };
   });
