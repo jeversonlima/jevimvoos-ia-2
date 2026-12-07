@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Import GeoNames Portuguese city alternate names for the JevimVoos airport catalog.
+"""Import GeoNames Portuguese alternate city names for every matching airport.
 
-Requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the environment.
-Original airport rows are read-only; only airport_localized_names is upserted.
+Requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY as environment variables.
+The original public.airports records are read-only; only the localization table is written.
+GeoNames data is CC BY 4.0 and must be attributed.
 """
 import csv
 import io
@@ -15,14 +16,8 @@ from collections import defaultdict
 
 import requests
 
-GEONAMES_CITIES = "https://download.geonames.org/export/dump/cities500.zip"
+GEONAMES_ALL = "https://download.geonames.org/export/dump/allCountries.zip"
 GEONAMES_ALT = "https://download.geonames.org/export/dump/alternateNamesV2.zip"
-COLUMNS = [
-    "geonameid", "name", "asciiname", "alternatenames", "latitude", "longitude",
-    "feature_class", "feature_code", "country_code", "cc2", "admin1_code",
-    "admin2_code", "admin3_code", "admin4_code", "population", "elevation",
-    "dem", "timezone", "modification_date"
-]
 SESSION = requests.Session()
 SESSION.headers["User-Agent"] = "JevimVoos-IA/2.4 GeoNames localization importer"
 
@@ -34,7 +29,7 @@ def norm(value):
 
 
 def download_zip(url):
-    response = SESSION.get(url, timeout=(30, 300), stream=True)
+    response = SESSION.get(url, timeout=(30, 600), stream=True)
     response.raise_for_status()
     content = io.BytesIO()
     for chunk in response.iter_content(1024 * 1024):
@@ -44,46 +39,8 @@ def download_zip(url):
     return zipfile.ZipFile(content)
 
 
-def main():
-    base = os.environ["SUPABASE_URL"].rstrip("/")
-    key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
-    headers = {"apikey": key, "Accept": "application/json"}
-    if not key.startswith("sb_secret_"):
-        headers["Authorization"] = f"Bearer {key}"
-
-    print("Baixando cidades GeoNames...")
-    cities_zip = download_zip(GEONAMES_CITIES)
-    cities_file = next(name for name in cities_zip.namelist() if name.endswith(".txt"))
-    city_lookup = {}
-    with cities_zip.open(cities_file) as raw:
-        text = io.TextIOWrapper(raw, encoding="utf-8")
-        for row in csv.reader(text, delimiter="\t"):
-            if len(row) < 19 or row[8] == "":
-                continue
-            country = row[8].upper()
-            geoname_id = row[0]
-            for name in (row[1], row[2]):
-                key_name = (country, norm(name))
-                if key_name[1]:
-                    city_lookup.setdefault(key_name, geoname_id)
-    print(f"Cidades indexadas: {len(city_lookup)}")
-
-    print("Lendo nomes alternativos em português do GeoNames...")
-    alt_zip = download_zip(GEONAMES_ALT)
-    alt_file = next(name for name in alt_zip.namelist() if name.endswith(".txt"))
-    aliases_by_geoname = defaultdict(set)
-    with alt_zip.open(alt_file) as raw:
-        text = io.TextIOWrapper(raw, encoding="utf-8")
-        for row in csv.reader(text, delimiter="\t"):
-            if len(row) < 4 or row[2].lower() not in ("pt", "pt-br"):
-                continue
-            alias = row[3].strip()
-            if alias and len(alias) <= 200:
-                aliases_by_geoname[row[1]].add((alias, len(row) > 4 and row[4] == "1"))
-
-    print("Consultando os aeroportos originais no Supabase...")
-    airports = []
-    offset = 0
+def fetch_airports(base, headers):
+    airports, offset = [], 0
     while True:
         response = SESSION.get(
             f"{base}/rest/v1/airports",
@@ -95,35 +52,85 @@ def main():
         page = response.json()
         airports.extend(page)
         if len(page) < 1000:
-            break
+            return airports
         offset += len(page)
-    print(f"Aeroportos ativos lidos: {len(airports)}")
 
-    records = []
-    matched = 0
+
+def main():
+    base = os.environ["SUPABASE_URL"].rstrip("/")
+    key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+    headers = {"apikey": key, "Accept": "application/json"}
+    if not key.startswith("sb_secret_"):
+        headers["Authorization"] = f"Bearer {key}"
+
+    airports = fetch_airports(base, headers)
+    targets = defaultdict(list)
     for airport in airports:
-        country = (airport.get("country_code") or "").upper()
-        city = airport.get("city") or ""
-        geoname_id = city_lookup.get((country, norm(city)))
-        if not geoname_id:
-            continue
-        aliases = aliases_by_geoname.get(geoname_id, set())
-        for alias, is_preferred in aliases:
-            if norm(alias) == norm(city):
-                continue
-            records.append({
-                "airport_id": airport["id"],
-                "language_code": "pt",
-                "city_name": city,
-                "city_alias": alias,
-                "is_preferred": is_preferred,
-                "source": "GeoNames alternateNamesV2 (CC BY 4.0)",
-            })
-        if aliases:
-            matched += 1
+        country, city = (airport.get("country_code") or "").upper(), airport.get("city") or ""
+        if country and norm(city):
+            targets[(country, norm(city))].append(airport)
 
-    print(f"Aeroportos com nomes alternativos em português: {matched}")
-    print(f"Registros de alias preparados: {len(records)}")
+    print(f"Aeroportos ativos: {len(airports)}; cidades-alvo distintas: {len(targets)}")
+    print("Baixando o gazetteer mundial GeoNames (allCountries)...")
+    cities_zip = download_zip(GEONAMES_ALL)
+    cities_file = next(name for name in cities_zip.namelist() if name.endswith(".txt"))
+    target_geonames = defaultdict(set)
+    with cities_zip.open(cities_file) as raw:
+        text = io.TextIOWrapper(raw, encoding="utf-8")
+        for row in csv.reader(text, delimiter="\t"):
+            if len(row) < 19 or not row[8]:
+                continue
+            country = row[8].upper()
+            key_name = (country, norm(row[1]))
+            if key_name in targets:
+                target_geonames[key_name].add(row[0])
+            ascii_key = (country, norm(row[2]))
+            if ascii_key in targets:
+                target_geonames[ascii_key].add(row[0])
+
+    geoname_to_airports = defaultdict(set)
+    for city_key, ids in target_geonames.items():
+        for geoname_id in ids:
+            for airport in targets[city_key]:
+                geoname_to_airports[geoname_id].add(airport["id"])
+    relevant_ids = set(geoname_to_airports)
+    print(f"Correspondências geográficas: {len(relevant_ids)} localidades GeoNames")
+
+    print("Lendo nomes alternativos pt do alternateNamesV2...")
+    alt_zip = download_zip(GEONAMES_ALT)
+    alt_file = next(name for name in alt_zip.namelist() if name.endswith(".txt"))
+    aliases = defaultdict(set)
+    with alt_zip.open(alt_file) as raw:
+        text = io.TextIOWrapper(raw, encoding="utf-8")
+        for row in csv.reader(text, delimiter="\t"):
+            if len(row) < 4 or row[1] not in relevant_ids or row[2].lower() not in ("pt", "pt-br"):
+                continue
+            alias = row[3].strip()
+            if alias and len(alias) <= 200:
+                preferred = len(row) > 4 and row[4] == "1"
+                aliases[row[1]].add((alias, preferred))
+
+    records, covered_airports = [], set()
+    airport_by_id = {airport["id"]: airport for airport in airports}
+    for geoname_id, names in aliases.items():
+        for airport_id in geoname_to_airports[geoname_id]:
+            airport = airport_by_id[airport_id]
+            city = airport.get("city") or ""
+            for alias, preferred in names:
+                if norm(alias) == norm(city):
+                    continue
+                records.append({
+                    "airport_id": airport_id,
+                    "language_code": "pt",
+                    "city_name": city,
+                    "city_alias": alias,
+                    "is_preferred": preferred,
+                    "source": "GeoNames alternateNamesV2 (CC BY 4.0)",
+                })
+                covered_airports.add(airport_id)
+
+    print(f"Aeroportos cobertos por nomes alternativos pt: {len(covered_airports)} de {len(airports)}")
+    print(f"Aliases preparados: {len(records)}")
     for start in range(0, len(records), 300):
         batch = records[start:start + 300]
         response = SESSION.post(
@@ -136,8 +143,10 @@ def main():
         )
         if not response.ok:
             raise RuntimeError(f"Falha ao gravar aliases (HTTP {response.status_code}): {response.text[:500]}")
-    print("Importação concluída. Nenhuma linha da tabela airports foi alterada.")
-    print("Atribuição: GeoNames, https://www.geonames.org/ (CC BY 4.0)")
+
+    print("Importação concluída. Nenhuma linha da tabela public.airports foi modificada.")
+    print("Fonte e atribuição: GeoNames, https://www.geonames.org/ — CC BY 4.0")
+    print(f"Cobertura real: {len(covered_airports)}/{len(airports)} aeroportos ativos.")
 
 
 if __name__ == "__main__":
