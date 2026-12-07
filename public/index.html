@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#071a35">
-  <title>JevimVoos IA 2.1 — Pesquisa de passagens</title>
+  <title>JevimVoos IA 2.3 — Pesquisa de passagens</title>
   <style>
     :root{color-scheme:light;--navy:#071a35;--blue:#123c70;--gold:#d6ad55;--ink:#172338;--muted:#64748b;--line:#d9e1ec;--paper:#f4f7fb}
     *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
@@ -45,7 +45,7 @@
       <div class="grid">
         <div class="field" data-field="origin">
           <label for="origin-search">Origem</label>
-          <input id="origin-search" type="text" placeholder="Ex.: Palmas, PMW ou aeroporto" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="origin-list">
+          <input id="origin-search" type="text" autocomplete="off" placeholder="Ex.: Palmas, PMW ou aeroporto" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="origin-list">
           <input id="origin-code" type="hidden">
           <div class="suggestions" id="origin-list" role="listbox" hidden></div>
           <div class="hint">Digite pelo menos 2 caracteres e escolha um aeroporto.</div>
@@ -53,7 +53,7 @@
         </div>
         <div class="field" data-field="destination">
           <label for="destination-search">Destino</label>
-          <input id="destination-search" type="text" placeholder="Ex.: Lisboa, LIS ou aeroporto" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="destination-list">
+          <input id="destination-search" type="text" autocomplete="off" placeholder="Ex.: Lisboa, LIS ou aeroporto" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="destination-list">
           <input id="destination-code" type="hidden">
           <div class="suggestions" id="destination-list" role="listbox" hidden></div>
           <div class="hint">Digite pelo menos 2 caracteres e escolha um aeroporto.</div>
@@ -74,7 +74,7 @@
       <div class="actions"><button class="primary" id="search-flights" type="submit">Pesquisar passagens</button></div>
       <section class="results" id="flight-results" aria-live="polite"></section>
     </form>
-    <div class="note">O catálogo usa dados abertos do OurAirports. A pesquisa de tarifas usa SerpApi / Google Flights quando a chave gratuita estiver configurada no servidor. O plano gratuito tem franquia mensal limitada. Versão 2.3: viagens de ida e volta consultam opções de retorno após a seleção do voo de ida. Opções de vendedores e bagagem são apresentadas em português, separando item pessoal, mala de cabine e bagagem despachada quando o provedor informa esses dados. Flexibilidade de ±3 dias ainda não está implementada. Preços, bagagem e disponibilidade devem ser confirmados no vendedor.</div>
+    <div class="note">O catálogo usa dados abertos do OurAirports. A pesquisa de tarifas usa SerpApi / Google Flights quando a chave gratuita estiver configurada no servidor. O plano gratuito tem franquia mensal limitada. Versão 2.3: viagens de ida e volta consultam opções de retorno após a seleção do voo de ida. Opções de vendedores e bagagem são apresentadas em português, separando item pessoal, mala de cabine e bagagem despachada quando o provedor informa esses dados. A flexibilidade de datas consulta até 7 datas de ida (de -3 a +3 dias); em viagens de ida e volta, a data de retorno é deslocada pelo mesmo número de dias. Preços, bagagem e disponibilidade devem ser confirmados no vendedor.</div>
   </section>
 </main>
 <script>
@@ -85,6 +85,19 @@
   ];
   const status=document.getElementById("form-status"), results=document.getElementById("flight-results"), submit=document.getElementById("search-flights");
   const timers=new Map();
+  // Evita que o navegador restaure aeroportos selecionados de uma sessão anterior.
+  function clearAirportFields(){
+    for(const field of fields){
+      field.input.value="";
+      field.code.value="";
+      field.selected.textContent="";
+      field.list.innerHTML="";
+      close(field);
+    }
+    status.textContent="Escolha manualmente os aeroportos de origem e destino.";
+  }
+  clearAirportFields();
+  window.addEventListener("pageshow",()=>{setTimeout(clearAirportFields,0);});
   const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
   function close(field){field.list.hidden=true;field.input.setAttribute("aria-expanded","false");}
   function choose(field,airport){field.code.value=airport.iata_code;field.input.value=airport.city+" — "+airport.name+" ("+airport.iata_code+")";field.selected.textContent="Aeroporto selecionado · "+airport.iata_code+" · "+airport.country;close(field);status.textContent="Aeroporto confirmado: "+airport.city+" ("+airport.iata_code+").";}
