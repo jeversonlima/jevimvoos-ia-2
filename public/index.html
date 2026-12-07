@@ -119,7 +119,10 @@
     const q=field.input.value.trim();field.code.value="";field.selected.textContent="";
     if(q.length<2){close(field);status.textContent="Digite pelo menos 2 caracteres.";return;}
     status.textContent="Buscando aeroportos…";
-    try{const response=await fetch("/api/airports?q="+encodeURIComponent(q),{headers:{accept:"application/json"}});const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||"Falha na pesquisa.");render(field,result.data);status.textContent=result.count+" sugestão(ões) encontradas.";}
+    const searchAliases={"lisboa":"Lisbon","londres":"London","munique":"Munich","viena":"Vienna","praga":"Prague","roma":"Rome","atenas":"Athens","copenhague":"Copenhagen","varsovia":"Warsaw","sevilha":"Seville","florenca":"Florence","milao":"Milan","bruxelas":"Brussels","zurique":"Zurich","genebra":"Geneva","nova york":"New York"};
+    const normalizedQuery=q.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("pt-BR");
+    const providerQuery=searchAliases[normalizedQuery]||q;
+    try{const response=await fetch("/api/airports?q="+encodeURIComponent(providerQuery),{headers:{accept:"application/json"}});const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||"Falha na pesquisa.");render(field,result.data);status.textContent=result.count+" sugestão(ões) encontradas.";}
     catch(error){close(field);status.textContent=error.message||"Não foi possível pesquisar aeroportos.";}
   }
   for(const field of fields){
