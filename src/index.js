@@ -40,6 +40,7 @@ function validateFlightSearch(body) {
   const children = Number(body.children ?? 0);
   const travelClass = String(body.travel_class || body.travelClass || "economy");
   const stops = String(body.stops || "any");
+  const flexibilityDays = Number(body.flexibility_days ?? body.flexibilityDays ?? 3);
   if (!isIata(origin) || !isIata(destination) || origin === destination) return { error: "Origem e destino devem ser códigos IATA válidos e diferentes.", status: 400 };
   if (!isDate(departureDate)) return { error: "Informe uma data de ida válida no formato AAAA-MM-DD.", status: 400 };
   if (tripType === "round-trip" && (!isDate(returnDate) || returnDate < departureDate)) return { error: "Informe uma data de volta válida, igual ou posterior à ida.", status: 400 };
@@ -48,7 +49,8 @@ function validateFlightSearch(body) {
   if (!classMap[travelClass]) return { error: "Classe de viagem inválida.", status: 400 };
   const stopsMap = { any: "0", nonstop: "1", one_stop_or_less: "2", two_stops_or_less: "3" };
   if (!stopsMap[stops]) return { error: "Filtro de escalas inválido.", status: 400 };
-  return { data: { origin, destination, departureDate, returnDate, tripType, adults, children, travelClass, travelClassCode: classMap[travelClass], stopsCode: stopsMap[stops] } };
+  if (!Number.isInteger(flexibilityDays) || flexibilityDays < 0 || flexibilityDays > 3) return { error: "A flexibilidade deve ser de 0 a 3 dias.", status: 400 };
+  return { data: { origin, destination, departureDate, returnDate, tripType, adults, children, travelClass, flexibilityDays, travelClassCode: classMap[travelClass], stopsCode: stopsMap[stops] } };
 }
 
 async function serpApiRequest(params, env) {
@@ -112,16 +114,32 @@ function normalizeFlight(flight, index, currency) {
 
 function scoreFlights(flights) {
   if (!flights.length) return flights;
-  const prices = flights.map(flight => flight.price).filter(Number.isFinite);
-  const durations = flights.map(flight => flight.total_duration_minutes).filter(Number.isFinite);
-  const maxPrice = Math.max(...prices, 1), minPrice = Math.min(...prices, 0);
-  const maxDuration = Math.max(...durations, 1), minDuration = Math.min(...durations, 0);
+  const finiteRange = key => {
+    const values = flights.map(flight => flight[key]).filter(value => Number.isFinite(value));
+    return { min: Math.min(...values), max: Math.max(...values) };
+  };
+  const priceRange = finiteRange("price");
+  const durationRange = finiteRange("total_duration_minutes");
+  const normalize = (value, range) => Number.isFinite(value)
+    ? (range.max === range.min ? 0 : (value - range.min) / (range.max - range.min))
+    : null;
   return flights.map(flight => {
-    const priceScore = Number.isFinite(flight.price) ? (flight.price - minPrice) / Math.max(maxPrice - minPrice, 1) : 1;
-    const durationScore = Number.isFinite(flight.total_duration_minutes) ? (flight.total_duration_minutes - minDuration) / Math.max(maxDuration - minDuration, 1) : 1;
-    const stopScore = Math.min(flight.stops || 0, 3) / 3;
-    return { ...flight, balance_score: Math.round((priceScore * 0.5 + durationScore * 0.3 + stopScore * 0.2) * 100) };
-  }).sort((a, b) => a.balance_score - b.balance_score);
+    const metrics = [
+      { key: "price", weight: 0.5, score: normalize(flight.price, priceRange) },
+      { key: "duration", weight: 0.3, score: normalize(flight.total_duration_minutes, durationRange) },
+      { key: "stops", weight: 0.2, score: Number.isFinite(flight.stops) ? Math.min(Math.max(flight.stops, 0), 3) / 3 : null }
+    ].filter(metric => metric.score !== null);
+    const weightTotal = metrics.reduce((sum, metric) => sum + metric.weight, 0);
+    const score = weightTotal ? metrics.reduce((sum, metric) => sum + metric.score * metric.weight, 0) / weightTotal : null;
+    return {
+      ...flight,
+      balance_score: score === null ? null : Math.round(score * 100),
+      score_breakdown: {
+        method: "preço 50%, duração 30%, escalas 20%; pesos redistribuídos quando um dado não existe",
+        available_metrics: metrics.map(metric => metric.key)
+      }
+    };
+  }).sort((a, b) => (a.balance_score ?? 101) - (b.balance_score ?? 101));
 }
 
 function combineRoundTrip(outbound, returning, priceCurrency, index) {
@@ -225,6 +243,7 @@ function baggageSummary(selectedFlights, baggagePrices) {
     prices: baggagePrices || null,
     categories: recognized,
     unclassified: categories.filter(item => item.type === "unspecified"),
+    missing_categories: ["personal_item", "cabin_bag", "checked_bag"].filter(type => !recognized.some(item => item.type === type)),
     status: recognized.length ? (categories.some(item => item.type === "unspecified") ? "partial" : "provider_details_available") : "not_returned_by_provider"
   };
 }
@@ -235,7 +254,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "GET" && path === "/" && env.ASSETS) return env.ASSETS.fetch(request);
-    if (request.method === "GET" && path === "/api/health") return json({ ok: true, service: "jevimvoos-ia-2", version: "2.2.0", status: "online", timestamp: new Date().toISOString() });
+    if (request.method === "GET" && path === "/api/health") return json({ ok: true, service: "jevimvoos-ia-2", version: "2.3.0", status: "online", timestamp: new Date().toISOString() });
     if (request.method === "GET" && path === "/api/db-check") {
       const config = supabaseConfig(env);
       if (!config) return json({ ok: false, service: "supabase", status: "not_configured", message: "Verifique SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY nas configurações do Worker." }, 503);
@@ -280,48 +299,82 @@ export default {
       if (validation.error) return json({ ok: false, error: validation.error }, validation.status);
       if (!env.SERPAPI_API_KEY) return json({ ok: false, status: "provider_credentials_required", provider: "SerpApi Google Flights", message: "Cadastre SERPAPI_API_KEY como secret no Cloudflare Worker." }, 503);
       const q = validation.data;
-      const params = {
-        departure_id: q.origin, arrival_id: q.destination, outbound_date: q.departureDate,
-        type: q.tripType === "one-way" ? "2" : "1", travel_class: q.travelClassCode,
-        adults: q.adults, children: q.children, currency: "BRL", gl: "br", hl: "pt-BR",
-        stops: q.stopsCode, show_hidden: "true", no_cache: "false"
+      const offsets = q.flexibilityDays === 0 ? [0] : Array.from({ length: q.flexibilityDays * 2 + 1 }, (_, index) => index - q.flexibilityDays);
+      const addDays = (date, days) => {
+        const value = new Date(date + "T00:00:00Z");
+        value.setUTCDate(value.getUTCDate() + days);
+        return value.toISOString().slice(0, 10);
       };
-      if (q.tripType === "round-trip") params.return_date = q.returnDate;
-      const firstSearch = await serpApiRequest(params, env);
-      if (firstSearch.unavailable) return json({ ok: false, status: "provider_credentials_required" }, 503);
-      if (firstSearch.error) return json({ ok: false, status: "provider_error", provider: "SerpApi", error: firstSearch.error }, 502);
-      const raw = firstSearch.data;
-      const currency = raw.search_parameters?.currency || "BRL";
-      const outboundFlights = listFlights(raw);
-      let results = [];
-      let returnSearches = 0;
+      const combined = [];
+      const dateSearches = [];
+      let providerRequests = 0;
       let returnSelectionIncomplete = false;
-      if (q.tripType === "one-way") {
-        results = scoreFlights(outboundFlights.slice(0, 30).map((flight, index) => normalizeFlight(flight, index, currency)).map(flight => ({ ...flight, trip_type: "one-way" })));
-      } else {
-        const candidates = scoreFlights(outboundFlights.map((flight, index) => normalizeFlight(flight, index, currency))).filter(flight => flight.departure_token).slice(0, 3);
-        const combined = [];
-        for (let i = 0; i < candidates.length; i++) {
-          const outbound = outboundFlights.find(flight => flight.departure_token === candidates[i].departure_token);
-          const returnResult = await serpApiRequest({ ...params, departure_token: candidates[i].departure_token }, env);
-          returnSearches++;
-          if (returnResult.error || returnResult.unavailable) { returnSelectionIncomplete = true; continue; }
-          const returnRaw = returnResult.data;
-          const returnFlights = listFlights(returnRaw).slice(0, 4);
-          for (const returnFlight of returnFlights) combined.push(combineRoundTrip(outbound, returnFlight, returnRaw.search_parameters?.currency || currency, combined.length));
+      let firstRaw = null;
+      for (const offset of offsets) {
+        const searchedDeparture = addDays(q.departureDate, offset);
+        const searchedReturn = q.tripType === "round-trip" ? addDays(q.returnDate, offset) : null;
+        const params = {
+          departure_id: q.origin, arrival_id: q.destination, outbound_date: searchedDeparture,
+          type: q.tripType === "one-way" ? "2" : "1", travel_class: q.travelClassCode,
+          adults: q.adults, children: q.children, currency: "BRL", gl: "br", hl: "pt-BR",
+          stops: q.stopsCode, show_hidden: "true", no_cache: "false"
+        };
+        if (searchedReturn) params.return_date = searchedReturn;
+        const firstSearch = await serpApiRequest(params, env);
+        providerRequests++;
+        if (firstSearch.unavailable) return json({ ok: false, status: "provider_credentials_required" }, 503);
+        if (firstSearch.error) {
+          dateSearches.push({ departure_date: searchedDeparture, return_date: searchedReturn, status: "provider_error" });
+          if (offset === 0 && !firstRaw) return json({ ok: false, status: "provider_error", provider: "SerpApi", error: firstSearch.error }, 502);
+          continue;
         }
-        results = scoreFlights(combined).slice(0, 12);
-        if (!candidates.length || !results.length) returnSelectionIncomplete = true;
+        const raw = firstSearch.data;
+        if (!firstRaw || offset === 0) firstRaw = raw;
+        const currency = raw.search_parameters?.currency || "BRL";
+        const outboundFlights = listFlights(raw);
+        dateSearches.push({ departure_date: searchedDeparture, return_date: searchedReturn, status: outboundFlights.length ? "results" : "no_results", outbound_count: outboundFlights.length });
+        if (q.tripType === "one-way") {
+          const normalized = outboundFlights.slice(0, 30).map((flight, index) => ({
+            ...normalizeFlight(flight, index, currency), trip_type: "one-way",
+            searched_departure_date: searchedDeparture,
+            search_context: { ...q, departureDate: searchedDeparture, returnDate: "" }
+          }));
+          combined.push(...normalized);
+          continue;
+        }
+        const candidate = scoreFlights(outboundFlights.map((flight, index) => normalizeFlight(flight, index, currency)))
+          .find(flight => flight.departure_token);
+        if (!candidate) { returnSelectionIncomplete = true; continue; }
+        const outbound = outboundFlights.find(flight => flight.departure_token === candidate.departure_token);
+        const returnResult = await serpApiRequest({ ...params, departure_token: candidate.departure_token }, env);
+        providerRequests++;
+        if (returnResult.error || returnResult.unavailable) { returnSelectionIncomplete = true; continue; }
+        const returnRaw = returnResult.data;
+        const returnFlights = listFlights(returnRaw).slice(0, 4);
+        for (const returnFlight of returnFlights) {
+          const itinerary = combineRoundTrip(outbound, returnFlight, returnRaw.search_parameters?.currency || currency, combined.length);
+          itinerary.searched_departure_date = searchedDeparture;
+          itinerary.searched_return_date = searchedReturn;
+          itinerary.search_context = { ...q, departureDate: searchedDeparture, returnDate: searchedReturn };
+          combined.push(itinerary);
+        }
       }
+      const results = scoreFlights(combined).slice(0, 30);
+      if (!results.length && dateSearches.every(item => item.status === "provider_error")) {
+        return json({ ok: false, status: "provider_error", provider: "SerpApi", error: "Não foi possível concluir as pesquisas nas datas selecionadas." }, 502);
+      }
+      const primaryRaw = firstRaw || {};
       return json({
-        ok: true, provider: "SerpApi / Google Flights", live_search: true, version: "2.2.0",
+        ok: true, provider: "SerpApi / Google Flights", live_search: true, version: "2.3.0",
         searched_at: new Date().toISOString(), search: q, count: results.length, results,
-        return_selection: q.tripType === "round-trip" ? { completed: !returnSelectionIncomplete && results.length > 0, provider_requests: returnSearches, outbound_candidates_checked: Math.min(outboundFlights.length, 3) } : null,
-        price_insights: raw.price_insights || null,
-        provider_search_url: raw.search_metadata?.google_flights_url || null,
+        flexibility: { requested_days: q.flexibilityDays, offsets_searched: offsets, date_searches: dateSearches, provider_requests: providerRequests, note: "Na ida e volta, a data de retorno é deslocada pelo mesmo número de dias para preservar a duração planejada da viagem." },
+        return_selection: q.tripType === "round-trip" ? { completed: !returnSelectionIncomplete && results.length > 0, provider_requests: Math.max(0, providerRequests - dateSearches.length), dates_with_results: dateSearches.filter(item => item.status === "results").length } : null,
+        price_insights: primaryRaw.price_insights || null,
+        provider_search_url: primaryRaw.search_metadata?.google_flights_url || null,
+        comparison: { weights: { price: 50, duration: 30, stops: 20 }, score_scale: "0 = melhor equilíbrio relativo; 100 = pior entre os resultados retornados", missing_data: "Métricas ausentes são excluídas e os pesos restantes são redistribuídos." },
         note: q.tripType === "round-trip"
-          ? "Para ida e volta, cada resultado combina o voo de ida selecionado e uma opção de retorno devolvida pelo provedor. O preço é o valor informado pelo provedor após selecionar a ida; confirme se cobre toda a viagem e confira taxas e regras antes de pagar."
-          : "Preços e disponibilidade podem mudar. Confirme o valor final e as regras de bagagem no vendedor antes de pagar."
+          ? "A pesquisa compara datas próximas e seleciona um voo de ida por data para consultar opções de retorno. O preço e a disponibilidade são os retornados pelo provedor; confirme o total da viagem, taxas e regras antes de pagar."
+          : "A pesquisa compara datas próximas. O comparador considera preço (50%), duração (30%) e escalas (20%), redistribuindo pesos quando faltam dados. Confirme preço, disponibilidade e bagagem no vendedor."
       });
     }
     if (request.method === "POST" && path === "/api/flights/booking-options") {
