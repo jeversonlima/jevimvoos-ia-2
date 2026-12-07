@@ -310,19 +310,35 @@ export default {
           }
         }
 
+        // Carrega também o nome preferido em português dos resultados diretos,
+        // para que a interface permaneça em pt-BR mesmo quando a busca foi em inglês.
+        const allIds = [...new Set([...direct.map(row => Number(row.id)), ...aliasRows.map(row => Number(row.airport_id))].filter(Number.isInteger))].slice(0, 70);
+        let allLocalizedRows = aliasRows;
+        if (allIds.length) {
+          const allAliasParams = new URLSearchParams({
+            select: "airport_id,city_alias",
+            language_code: "eq.pt",
+            airport_id: `in.(${allIds.join(",")})`,
+            order: "city_alias.asc",
+            limit: "200"
+          });
+          const allAliasResponse = await supabaseFetch(config, `/rest/v1/airport_localized_names?${allAliasParams.toString()}`);
+          if (allAliasResponse.ok) allLocalizedRows = await allAliasResponse.json();
+        }
         const aliasByAirport = new Map();
-        for (const row of aliasRows) {
+        for (const row of allLocalizedRows) {
           const key = Number(row.airport_id);
           if (!aliasByAirport.has(key)) aliasByAirport.set(key, row.city_alias);
         }
+        const matchedAliasByAirport = new Map(aliasRows.map(row => [Number(row.airport_id), row.city_alias]));
         const merged = new Map();
         for (const airport of [...aliasAirports, ...direct]) {
           const alias = aliasByAirport.get(Number(airport.id));
           merged.set(airport.id, {
             ...airport,
-            display_city: alias || airport.city,
+            display_city: aliasByAirport.get(Number(airport.id)) || airport.city,
             display_name: airport.name,
-            matched_localized_alias: Boolean(alias)
+            matched_localized_alias: Boolean(matchedAliasByAirport.has(Number(airport.id)))
           });
         }
         const airports = [...merged.values()];
