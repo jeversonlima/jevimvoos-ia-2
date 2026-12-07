@@ -1,8 +1,13 @@
-# JevimVoos IA 2.2
+# JevimVoos IA 2.3
 
 Aplicação de pesquisa de aeroportos e passagens, com interface servida pelo Cloudflare Workers, catálogo no Supabase e integração opcional com SerpApi / Google Flights.
 
 ## Interface
+
+- Flexibilidade configurável de 0 a ±3 dias (padrão ±3); os resultados mostram as datas pesquisadas.
+- Comparador com pesos relativos de preço (50%), duração (30%) e escalas (20%); pesos ausentes são redistribuídos e a pontuação é comparativa apenas dentro dos resultados retornados.
+- Em ida e volta, cada data de ida desloca a data de volta pelo mesmo número de dias, preservando a duração da viagem.
+- A flexibilidade pode executar até 7 pesquisas de ida; em ida e volta, até 14 chamadas ao provedor (uma pesquisa por data e uma consulta de retorno para cada data com opção selecionável). Verifique a franquia antes de usar.
 
 - Página inicial `/` com Origem e Destino vazios por padrão.
 - Autocomplete por cidade, nome do aeroporto ou código IATA.
