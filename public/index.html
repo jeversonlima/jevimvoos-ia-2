@@ -156,7 +156,7 @@
           button.disabled=true;button.textContent="Consultando vendedores…";
           const box=card.querySelector("[data-booking]");
           try{
-            const response=await fetch("/api/flights/booking-options",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({booking_token:flight.booking_token})});
+            const response=await fetch("/api/flights/booking-options",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({booking_token:flight.booking_token,search_context:data.search})});
             const info=await response.json();if(!response.ok||!info.ok)throw new Error(info.error||"Opções de compra indisponíveis.");
             box.innerHTML="";
             if(info.booking_options?.length){
