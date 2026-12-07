@@ -77,7 +77,7 @@ def main():
                 continue
             alias = row[3].strip()
             if alias and len(alias) <= 200:
-                aliases_by_geoname[row[1]].add(alias)
+                aliases_by_geoname[row[1]].add((alias, len(row) > 4 and row[4] == "1"))
 
     print("Consultando os aeroportos originais no Supabase...")
     airports = []
@@ -106,7 +106,7 @@ def main():
         if not geoname_id:
             continue
         aliases = aliases_by_geoname.get(geoname_id, set())
-        for alias in aliases:
+        for alias, is_preferred in aliases:
             if norm(alias) == norm(city):
                 continue
             records.append({
@@ -114,6 +114,7 @@ def main():
                 "language_code": "pt",
                 "city_name": city,
                 "city_alias": alias,
+                "is_preferred": is_preferred,
                 "source": "GeoNames alternateNamesV2 (CC BY 4.0)",
             })
         if aliases:
