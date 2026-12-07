@@ -100,7 +100,7 @@ function normalizeFlight(flight, index, currency) {
     layovers: layovers.map(layover => ({ airport: layover.name || null, iata: layover.id || null, duration_minutes: layover.duration ?? null, overnight: Boolean(layover.overnight) })),
     stops: layovers.length || Math.max(segments.length - 1, 0),
     total_duration_minutes: flight.total_duration ?? segments.reduce((sum, segment) => sum + (Number(segment.duration) || 0), 0),
-    price: Number.isFinite(Number(flight.price)) ? Number(flight.price) : null,
+    price: flight.price !== undefined && flight.price !== null && Number.isFinite(Number(flight.price)) ? Number(flight.price) : null,
     currency,
     extensions: flight.extensions || [],
     baggage_information: baggageInformation,
