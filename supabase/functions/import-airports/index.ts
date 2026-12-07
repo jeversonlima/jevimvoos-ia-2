@@ -46,12 +46,15 @@ function value(row, map, key) {
 }
 
 function adminHeaders(secretKey) {
-  return {
+  const headers = {
     apikey: secretKey,
-    Authorization: secretKey.startsWith("sb_secret_") ? undefined : `Bearer ${secretKey}`,
     "Content-Type": "application/json",
     Accept: "application/json"
   };
+  if (!secretKey.startsWith("sb_secret_")) {
+    headers.Authorization = `Bearer ${secretKey}`;
+  }
+  return headers;
 }
 
 function json(data, status = 200) {
