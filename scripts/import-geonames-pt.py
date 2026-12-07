@@ -40,18 +40,25 @@ def download_zip(url):
 
 
 def fetch_airports(base, headers):
-    airports, offset = [], 0
+    airports, offset, page_size = [], 0, 500
     while True:
         response = SESSION.get(
             f"{base}/rest/v1/airports",
-            headers={**headers, "Range-Unit": "items", "Range": f"{offset}-{offset + 999}"},
-            params={"select": "id,city,country_code", "is_active": "eq.true", "order": "id.asc", "limit": "1000"},
+            headers=headers,
+            params={
+                "select": "id,city,country_code",
+                "is_active": "eq.true",
+                "order": "id.asc",
+                "limit": str(page_size),
+                "offset": str(offset),
+            },
             timeout=60,
         )
         response.raise_for_status()
         page = response.json()
         airports.extend(page)
-        if len(page) < 1000:
+        print(f"  Lidos {len(airports)} aeroportos...")
+        if len(page) < page_size:
             return airports
         offset += len(page)
 
