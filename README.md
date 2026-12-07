@@ -1,4 +1,4 @@
-# JevimVoos IA 2.1
+# JevimVoos IA 2.2
 
 Aplicação de pesquisa de aeroportos e passagens, com interface servida pelo Cloudflare Workers, catálogo no Supabase e integração opcional com SerpApi / Google Flights.
 
