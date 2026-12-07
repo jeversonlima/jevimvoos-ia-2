@@ -198,6 +198,13 @@
           try{
             const response=await fetch("/api/flights/booking-options",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({booking_token:flight.booking_token,search_context:flight.search_context||data.search})});
             const info=await response.json();if(!response.ok||!info.ok)throw new Error(info.error||"Opções de compra indisponíveis.");
+            const flightBag=card.querySelector(".baggage");
+            const bagLabels={personal_item:"item pessoal",cabin_bag:"mala de cabine",checked_bag:"bagagem despachada"};
+            const known=(info.baggage?.categories||[]).map(item=>item.label+(item.quantity?" ("+item.quantity+" unidade(s))":"")+(item.included===true?" — incluída":item.included===false?" — não incluída / pode ter cobrança":" — condição não especificada"));
+            const missing=(info.baggage?.missing_categories||[]).map(type=>bagLabels[type]||type);
+            flightBag.textContent=known.length
+              ? "Bagagem informada: "+known.join("; ")+(missing.length?". Não informado: "+missing.join(", "):".")
+              : "Bagagem: detalhes não informados pelo provedor.";
             box.innerHTML="";
             if(info.booking_options?.length){
               info.booking_options.forEach(option=>{
