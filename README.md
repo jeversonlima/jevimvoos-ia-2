@@ -1,4 +1,4 @@
-# JevimVoos IA 2.0
+# JevimVoos IA 2.1
 
 Aplicação de pesquisa de aeroportos e passagens, com interface servida pelo Cloudflare Workers, catálogo no Supabase e integração opcional com SerpApi / Google Flights.
 
@@ -8,8 +8,10 @@ Aplicação de pesquisa de aeroportos e passagens, com interface servida pelo Cl
 - Autocomplete por cidade, nome do aeroporto ou código IATA.
 - O usuário precisa selecionar um aeroporto válido.
 - Formulário de passagens: ida e volta ou somente ida, datas, adultos, crianças, classe e escalas.
-- Resultados exibem companhia, horários, duração, escalas, preço e informação de bagagem quando o provedor a disponibiliza.
-- Opções de compra são consultadas por token quando retornadas pelo provedor; link geral do Google Flights é mostrado como alternativa.
+- Resultados de ida e volta selecionam voos de retorno usando o `departure_token` do voo de ida (até três opções de ida verificadas por pesquisa para limitar chamadas ao provedor).
+- Resultados exibem separadamente ida e volta, duração e escalas por trecho, além do preço retornado pelo provedor após a seleção.
+- Opções de compra são consultadas por `booking_token`; links diretos e ações de continuação do Google são apresentados quando retornados pelo provedor.
+- Regras e preços de bagagem são exibidos quando retornados nos detalhes do voo ou na consulta de compra; ausência de informação é explicitada.
 
 ## API
 
@@ -29,9 +31,9 @@ Workers & Pages → `jevimvoos-ia-2` → Settings → Variables and Secrets → 
 
 A chave é usada exclusivamente no Worker e nunca é enviada ao navegador. Não a coloque no GitHub, no HTML ou em mensagens públicas.
 
-A integração consulta `engine=google_flights`, com parâmetros de rota, datas, passageiros, classe, moeda BRL, mercado Brasil e filtro de escalas. O Worker normaliza os resultados e oferece consulta separada de opções de compra por `booking_token`.
+A integração consulta `engine=google_flights`, com parâmetros de rota, datas, passageiros, classe, moeda BRL, mercado Brasil e filtro de escalas. Para ida e volta, o Worker seleciona até três opções de ida e faz uma consulta adicional por `departure_token` para recuperar voos de retorno. Os resultados são combinados por itinerário; as opções de compra são consultadas por `booking_token`, incluindo os campos de vendedor, link/ação de reserva e bagagem quando o provedor os fornece.
 
-**Limites importantes:** o plano gratuito não é ilimitado. A franquia pode mudar. Resultados de terceiros podem variar, preços e disponibilidade precisam ser confirmados no vendedor. A API de busca não emite bilhetes nem garante reserva. Em viagens de ida e volta, o Google Flights pode exigir uma etapa adicional para selecionar a volta.
+**Limites importantes:** a seleção de ida e volta pode realizar até quatro pesquisas SerpApi por envio (uma busca inicial e até três seleções de retorno), consumindo a franquia conforme as regras do plano e o cache do provedor. O plano gratuito não é ilimitado. Resultados de terceiros podem variar; preços, bagagem e disponibilidade precisam ser confirmados no vendedor. A API não emite bilhetes nem garante reserva. A flexibilidade de ±3 dias ainda não está implementada.
 
 ## Catálogo de aeroportos
 
