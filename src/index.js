@@ -268,7 +268,7 @@ export default {
       const raw = result.data;
       const currency = raw.search_parameters?.currency || "BRL";
       const sourceFlights = [...(raw.best_flights || []), ...(raw.other_flights || [])];
-      const normalized = scoreFlights(sourceFlights.slice(0, 30).map(normalizeFlight).map((flight, index) => ({ ...flight, id: String(index + 1) })));
+      const normalized = scoreFlights(sourceFlights.slice(0, 30).map((flight, index) => normalizeFlight(flight, index, currency)));
       return json({
         ok: true,
         provider: "SerpApi / Google Flights",
