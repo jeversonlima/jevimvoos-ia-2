@@ -99,11 +99,19 @@
   clearAirportFields();
   window.addEventListener("pageshow",()=>{setTimeout(clearAirportFields,0);});
   const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  // Apresenta nomes do catálogo OurAirports em português sem alterar códigos IATA.
+  const cityTranslations={"Lisbon":"Lisboa","London":"Londres","Munich":"Munique","Vienna":"Viena","Prague":"Praga","Rome":"Roma","Athens":"Atenas","Copenhagen":"Copenhague","Warsaw":"Varsóvia","Seville":"Sevilha","Florence":"Florença","Milan":"Milão","Brussels":"Bruxelas","Zurich":"Zurique","Geneva":"Genebra","New York":"Nova York"};
+  const airportTranslations={"Lisbon Humberto Delgado Airport":"Aeroporto Humberto Delgado","London Heathrow Airport":"Aeroporto de Londres Heathrow","London Gatwick Airport":"Aeroporto de Londres Gatwick","John F Kennedy International Airport":"Aeroporto Internacional John F. Kennedy"};
+  const regionNames=new Intl.DisplayNames(["pt-BR"],{type:"region"});
+  function localizedCity(value){return cityTranslations[value]||value||"";}
+  function localizedAirport(value){let name=airportTranslations[value]||value||"";return name.replace(/International Airport$/i,"Aeroporto Internacional").replace(/International\s+Airport$/i,"Aeroporto Internacional").replace(/Airport$/i,"Aeroporto").replace(/\s{2,}/g," ");}
+  function localizedCountry(airport){try{return airport.country_code?regionNames.of(airport.country_code):airport.country;}catch{return airport.country;}}
+  function airportLabel(airport){return localizedCity(airport.city)+" — "+localizedAirport(airport.name)+" ("+airport.iata_code+")";}
   function close(field){field.list.hidden=true;field.input.setAttribute("aria-expanded","false");}
-  function choose(field,airport){field.code.value=airport.iata_code;field.input.value=airport.city+" — "+airport.name+" ("+airport.iata_code+")";field.selected.textContent="Aeroporto selecionado · "+airport.iata_code+" · "+airport.country;close(field);status.textContent="Aeroporto confirmado: "+airport.city+" ("+airport.iata_code+").";}
+  function choose(field,airport){field.code.value=airport.iata_code;field.input.value=airportLabel(airport);field.selected.textContent="Aeroporto selecionado · "+airport.iata_code+" · "+localizedCountry(airport);close(field);status.textContent="Aeroporto confirmado: "+localizedCity(airport.city)+" ("+airport.iata_code+").";}
   function render(field,airports){
     if(!airports.length){field.list.innerHTML='<div class="option">Nenhum aeroporto encontrado.</div>';field.list.hidden=false;field.input.setAttribute("aria-expanded","true");return;}
-    field.list.innerHTML=airports.map((a,i)=>'<button type="button" class="option" role="option" data-index="'+i+'"><span class="airport-line"><span class="airport-city">'+escapeHtml(a.city)+', '+escapeHtml(a.country)+'</span><span class="code">'+escapeHtml(a.iata_code)+'</span></span><span class="airport-name">'+escapeHtml(a.name)+'</span></button>').join("");
+    field.list.innerHTML=airports.map((a,i)=>'<button type="button" class="option" role="option" data-index="'+i+'"><span class="airport-line"><span class="airport-city">'+escapeHtml(localizedCity(a.city))+', '+escapeHtml(localizedCountry(a))+'</span><span class="code">'+escapeHtml(a.iata_code)+'</span></span><span class="airport-name">'+escapeHtml(localizedAirport(a.name))+'</span></button>').join("");
     field.list.hidden=false;field.input.setAttribute("aria-expanded","true");
     [...field.list.querySelectorAll("button[data-index]")].forEach((button,i)=>button.addEventListener("click",()=>choose(field,airports[i])));
   }
