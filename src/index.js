@@ -286,7 +286,7 @@ export default {
 
         // Pesquisa também pelos nomes alternativos em português importados do GeoNames.
         const aliasParams = new URLSearchParams({
-          select: "airport_id,city_alias",
+          select: "airport_id,city_alias,is_preferred",
           language_code: "eq.pt",
           city_alias: `ilike.*${pattern}*`,
           limit: "100"
@@ -316,10 +316,10 @@ export default {
         let allLocalizedRows = aliasRows;
         if (allIds.length) {
           const allAliasParams = new URLSearchParams({
-            select: "airport_id,city_alias",
+            select: "airport_id,city_alias,is_preferred",
             language_code: "eq.pt",
             airport_id: `in.(${allIds.join(",")})`,
-            order: "city_alias.asc",
+            order: "is_preferred.desc,city_alias.asc",
             limit: "200"
           });
           const allAliasResponse = await supabaseFetch(config, `/rest/v1/airport_localized_names?${allAliasParams.toString()}`);
@@ -328,7 +328,7 @@ export default {
         const aliasByAirport = new Map();
         for (const row of allLocalizedRows) {
           const key = Number(row.airport_id);
-          if (!aliasByAirport.has(key)) aliasByAirport.set(key, row.city_alias);
+          if (!aliasByAirport.has(key) || row.is_preferred) aliasByAirport.set(key, row.city_alias);
         }
         const matchedAliasByAirport = new Map(aliasRows.map(row => [Number(row.airport_id), row.city_alias]));
         const merged = new Map();
