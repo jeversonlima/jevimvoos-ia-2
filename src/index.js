@@ -1,9 +1,10 @@
-const json = (data, status = 200) => new Response(JSON.stringify(data), {
+const json = (data, status = 200, extraHeaders = {}) => new Response(JSON.stringify(data), {
   status,
   headers: {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
-    ...corsHeaders()
+    ...corsHeaders(),
+    ...extraHeaders
   }
 });
 
@@ -11,7 +12,7 @@ function corsHeaders() {
   return {
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "GET, POST, OPTIONS",
-    "access-control-allow-headers": "content-type, authorization",
+    "access-control-allow-headers": "content-type, authorization, apikey",
     "access-control-max-age": "86400"
   };
 }
@@ -28,10 +29,10 @@ function supabaseConfig(env) {
 }
 
 async function supabaseFetch(config, path) {
-  return fetch(\`${config.base}${path}\`, {
+  return fetch(`${config.base}${path}`, {
     headers: {
       apikey: config.key,
-      authorization: \`Bearer ${config.key}\`,
+      Authorization: `Bearer ${config.key}`,
       accept: "application/json"
     }
   });
@@ -68,7 +69,7 @@ export default {
 
       const started = Date.now();
       try {
-        const response = await supabaseFetch(config, "/rest/v1/");
+        const response = await supabaseFetch(config, "/rest/v1/airports?select=iata_code&limit=1");
         return json({
           ok: response.ok,
           service: "supabase",
@@ -91,33 +92,50 @@ export default {
       if (q.length < 2) {
         return json({ ok: false, error: "Informe q com pelo menos 2 caracteres." }, 400);
       }
-      if (q.length > 80 || !/^[\p{L}\p{N} -]+$/u.test(q)) {
+      if (q.length > 80 || !/^[\p{L}\p{N} .,'’-]+$/u.test(q)) {
         return json({ ok: false, error: "Termo de pesquisa inválido." }, 400);
       }
 
       const config = supabaseConfig(env);
       if (!config) return json({ ok: false, error: "Supabase não configurado." }, 503);
 
-      const pattern = q.replace(/[%_*]/g, "");
+      const pattern = q.replace(/[%_*]/g, "").replace(/,/g, " ").trim();
       const params = new URLSearchParams({
         select: "id,iata_code,icao_code,name,city,country,country_code,timezone,latitude,longitude",
         is_active: "eq.true",
-        or: \`(iata_code.ilike.*${pattern}*,name.ilike.*${pattern}*,city.ilike.*${pattern}*)\`,
+        or: `(iata_code.ilike.*${pattern}*,name.ilike.*${pattern}*,city.ilike.*${pattern}*,country.ilike.*${pattern}*)`,
         order: "city.asc",
-        limit: "15"
+        limit: "20"
       });
 
       try {
-        const response = await supabaseFetch(config, \`/rest/v1/airports?${params.toString()}\`);
+        const response = await supabaseFetch(config, `/rest/v1/airports?${params.toString()}`);
         if (!response.ok) {
           return json({
             ok: false,
-            error: "Consulta ao catálogo de aeroportos falhou. Verifique a tabela airports e as políticas RLS.",
+            error: "Consulta ao catálogo falhou. Verifique permissões da tabela airports.",
             http_status: response.status
           }, 502);
         }
         const airports = await response.json();
-        return json({ ok: true, count: airports.length, data: airports });
+        const normalized = pattern.toLocaleLowerCase();
+        airports.sort((a, b) => {
+          const score = (airport) => {
+            const code = (airport.iata_code || "").toLocaleLowerCase();
+            const city = (airport.city || "").toLocaleLowerCase();
+            const name = (airport.name || "").toLocaleLowerCase();
+            if (code === normalized) return 0;
+            if (city === normalized) return 1;
+            if (code.startsWith(normalized)) return 2;
+            if (city.startsWith(normalized)) return 3;
+            if (name.startsWith(normalized)) return 4;
+            return 5;
+          };
+          return score(a) - score(b) || a.city.localeCompare(b.city);
+        });
+        return json({ ok: true, count: airports.length, data: airports }, 200, {
+          "cache-control": "public, max-age=60, s-maxage=300"
+        });
       } catch {
         return json({ ok: false, error: "Não foi possível consultar o catálogo de aeroportos." }, 502);
       }
