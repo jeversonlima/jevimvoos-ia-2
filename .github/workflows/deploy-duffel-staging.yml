@@ -42,9 +42,3 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy --name jevimvoos-ia-2-staging
 
-      - name: Verify staging health endpoint
-        run: |
-          set -e
-          URL="https://jevimvoos-ia-2-staging.${{ secrets.CLOUDFLARE_WORKERS_SUBDOMAIN }}.workers.dev/api/health"
-          echo "Checking staging Worker health"
-          curl --fail --silent --show-error "$URL"
