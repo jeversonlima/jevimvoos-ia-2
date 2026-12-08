@@ -2,9 +2,15 @@ name: Import GeoNames Portuguese airport aliases
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '54 12 * * 2' # Terça-feira, 09:54 no horário de Brasília (UTC-3)
 
 permissions:
   contents: read
+
+concurrency:
+  group: geonames-airport-alias-import
+  cancel-in-progress: false
 
 jobs:
   import:
