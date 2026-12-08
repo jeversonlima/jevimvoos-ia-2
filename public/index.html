@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#071a35">
-  <title>JevimVoos IA 2.4 — Pesquisa de passagens</title>
+  <title>JevimVoos IA 2.4.1 — Pesquisa de passagens</title>
   <style>
     :root{color-scheme:light;--navy:#071a35;--blue:#123c70;--gold:#d6ad55;--ink:#172338;--muted:#64748b;--line:#d9e1ec;--paper:#f4f7fb}
     *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
@@ -36,7 +36,7 @@
   </style>
 </head>
 <body>
-<header><div class="wrap brand"><div class="mark" aria-hidden="true">✈</div><div><h1>JevimVoos IA 2.4</h1><p class="tag">Seu agente inteligente de viagens · Pesquisa nacional e internacional</p></div></div></header>
+<header><div class="wrap brand"><div class="mark" aria-hidden="true">✈</div><div><h1>JevimVoos IA 2.4.1</h1><p class="tag">Seu agente inteligente de viagens · Pesquisa nacional e internacional</p></div></div></header>
 <main class="wrap">
   <section class="panel" aria-labelledby="form-title">
     <h2 id="form-title">Formulário Inteligente de Pesquisa de Passagens Aéreas</h2>
@@ -74,7 +74,7 @@
       <div class="actions"><button class="primary" id="search-flights" type="submit">Pesquisar passagens</button></div>
       <section class="results" id="flight-results" aria-live="polite"></section>
     </form>
-    <div class="note">O catálogo usa dados abertos do OurAirports. A pesquisa de tarifas usa SerpApi / Google Flights quando a chave gratuita estiver configurada no servidor. O plano gratuito tem franquia mensal limitada. Versão 2.4: viagens de ida e volta consultam opções de retorno após a seleção do voo de ida. Opções de vendedores e bagagem são apresentadas em português, separando item pessoal, mala de cabine e bagagem despachada quando o provedor informa esses dados. A flexibilidade de datas consulta até 7 datas de ida (de -3 a +3 dias); em viagens de ida e volta, a data de retorno é deslocada pelo mesmo número de dias. Preços, bagagem e disponibilidade devem ser confirmados no vendedor.</div>
+    <div class="note">O catálogo usa dados abertos do OurAirports. A pesquisa de tarifas usa SerpApi / Google Flights quando a chave gratuita estiver configurada no servidor. O plano gratuito tem franquia mensal limitada. Versão 2.4.1: tarifas de ida e volta identificam explicitamente o preço total informado pelo provedor; bilhetes separados exibem apenas soma indicativa quando ambos os preços estão disponíveis. Dados de bagagem obtidos na consulta de compra são apresentados nos resultados, sem presumir itens incluídos. A flexibilidade de datas consulta até 7 datas de ida (de -3 a +3 dias); em viagens de ida e volta, a data de retorno é deslocada pelo mesmo número de dias. Preços, bagagem e disponibilidade devem ser confirmados no vendedor.</div>
   </section>
 </main>
 <script>
