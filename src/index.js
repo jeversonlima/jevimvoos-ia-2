@@ -254,13 +254,20 @@ function baggageSourceEntries(value, leg = null, output = []) {
     return output;
   }
   if (typeof value === "object") {
-    // Keep provider field names alongside values so structured baggage objects
-    // remain understandable instead of being flattened into anonymous strings.
-    for (const [key, item] of Object.entries(value)) {
-      if (item === null || item === undefined) continue;
-      if (typeof item === "object") baggageSourceEntries(item, leg, output);
-      else output.push({ text: `${key.replace(/[_-]/g, " ")}: ${String(item)}`, leg });
-    }
+    // Preserve the relationship between category, weight and price in provider
+    // objects by normalizing one structured object into one source description.
+    const fields = [];
+    const collect = (item, prefix = "") => {
+      if (item === null || item === undefined) return;
+      if (Array.isArray(item)) { item.forEach(child => collect(child, prefix)); return; }
+      if (typeof item === "object") {
+        for (const [key, child] of Object.entries(item)) collect(child, prefix ? `${prefix} ${key.replace(/[_-]/g, " ")}` : key.replace(/[_-]/g, " "));
+        return;
+      }
+      fields.push(`${prefix}: ${String(item)}`);
+    };
+    collect(value);
+    if (fields.length) output.push({ text: fields.join("; "), leg });
   }
   return output;
 }
