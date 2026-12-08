@@ -150,16 +150,23 @@ function scoreFlights(flights) {
 function combineRoundTrip(outbound, returning, priceCurrency, index) {
   const out = normalizeFlight(outbound, 0, priceCurrency);
   const back = normalizeFlight(returning, 0, priceCurrency);
-  const price = back.price;
-  const allSegments = [...out.segments, ...back.segments];
+  // The return-token response represents the provider-selected round-trip itinerary.
+  // Never fabricate a total by adding two fares unless the provider explicitly supplies
+  // leg-level amounts; a missing provider total remains unknown.
+  const providerTotal = Number.isFinite(Number(returning.price)) && Number(returning.price) > 0
+    ? Number(returning.price) : null;
   return {
     id: String(index + 1),
     trip_type: "round-trip",
     airline: [...new Set([...out.segments, ...back.segments].map(segment => segment.airline).filter(Boolean))].join(" / ") || "Companhia não informada",
     flight_numbers: [...out.flight_numbers, ...back.flight_numbers],
-    price,
+    price: providerTotal,
     currency: priceCurrency,
-    price_basis: price === null ? "not_returned_by_provider" : "provider_selected_round_trip",
+    price_basis: providerTotal === null ? "not_returned_by_provider" : "provider_round_trip_result",
+    price_scope: providerTotal === null ? "unknown" : "round_trip_total",
+    price_note: providerTotal === null
+      ? "O provedor não informou o preço total do itinerário de ida e volta."
+      : "Preço total de ida e volta informado pelo provedor; confirme o valor final e as taxas no vendedor.",
     outbound: out,
     return: back,
     departure: out.departure,
@@ -183,22 +190,44 @@ function safeHttpsUrl(value) {
   } catch { return null; }
 }
 
-function normalizeBookingOption(option, rawCurrency) {
+function normalizeBookingOption(option, rawCurrency, tripType = "one-way") {
   const separate = Boolean(option.separate_tickets);
   const sources = separate
     ? [{ leg: "ida", value: option.departing }, { leg: "volta", value: option.returning }]
-    : [{ leg: "ida e volta", value: option.together || option }];
-  return sources.filter(item => item.value).map(item => {
+    : [{ leg: tripType === "round-trip" ? "ida e volta" : "ida", value: option.together || option }];
+  const values = sources.filter(item => item.value);
+  const priced = values.map(item => ({
+    price: Number(item.value.price),
+    currency: item.value.local_prices?.[0]?.currency || rawCurrency || "BRL",
+    seller: item.value.book_with || item.value.booking_provider || item.value.provider || option.book_with || "Vendedor"
+  }));
+  const combined = separate && priced.length === 2
+    && priced.every(item => Number.isFinite(item.price) && item.price >= 0)
+    && priced[0].currency === priced[1].currency
+    ? { price: priced[0].price + priced[1].price, currency: priced[0].currency } : null;
+  const groupId = crypto.randomUUID();
+  return values.map(item => {
     const value = item.value;
     const request = value.booking_request || {};
     const requestUrl = safeHttpsUrl(request.url);
     const directUrl = safeHttpsUrl(value.booking_url || value.url || option.booking_url || option.url) || (!request.post_data ? requestUrl : null);
+    const currency = value.local_prices?.[0]?.currency || rawCurrency || "BRL";
+    const price = Number.isFinite(Number(value.price)) ? Number(value.price) : null;
     return {
       leg: item.leg,
       seller: value.book_with || value.booking_provider || value.provider || option.book_with || "Vendedor",
       airline_seller: Boolean(value.airline),
-      price: value.price ?? null,
-      currency: value.local_prices?.[0]?.currency || rawCurrency || "BRL",
+      price,
+      currency,
+      price_scope: separate ? "leg_only" : (tripType === "round-trip" ? "round_trip_total" : "one_way_total"),
+      ticket_structure: separate ? "separate_tickets" : "single_booking",
+      option_group_id: groupId,
+      combined_total_price: combined?.price ?? null,
+      combined_total_currency: combined?.currency ?? null,
+      combined_total_note: combined
+        ? "Soma indicativa dos dois bilhetes separados; podem ser compras/checkout distintos e não representa tarifa única."
+        : null,
+      combined_sellers: combined ? [...new Set(priced.map(item => item.seller))] : [],
       extensions: value.extensions || [],
       baggage_prices: value.baggage_prices || [],
       direct_url: directUrl,
@@ -236,11 +265,20 @@ function normalizeBaggageItems(values) {
   });
 }
 
-function baggageSummary(selectedFlights, baggagePrices) {
+function baggageSummary(selectedFlights, baggagePrices, bookingOptions = []) {
   const segments = (selectedFlights || []).flatMap(flight => flight.flights || []);
-  const extensions = [...(selectedFlights || []).flatMap(flight => flight.extensions || []), ...segments.flatMap(segment => segment.extensions || [])];
+  const extensions = [
+    ...(selectedFlights || []).flatMap(flight => flight.extensions || []),
+    ...segments.flatMap(segment => segment.extensions || []),
+    ...(bookingOptions || []).flatMap(option => [...(option.extensions || []), ...(option.departing?.extensions || []), ...(option.returning?.extensions || [])])
+  ];
+  const optionBaggagePrices = (bookingOptions || []).flatMap(option => [
+    ...(option.baggage_prices || []),
+    ...(option.departing?.baggage_prices || []),
+    ...(option.returning?.baggage_prices || [])
+  ]);
   const relevant = extensions.filter(item => /bagagem|baggage|carry.?on|checked|personal item|mala|luggage|cabin bag/i.test(String(item)));
-  const priceTexts = flattenBaggageText(baggagePrices).filter(item => /bag|baggage|carry.?on|checked|personal item|luggage|free|included|\\$|R\\$|€|£/i.test(item));
+  const priceTexts = flattenBaggageText([baggagePrices, optionBaggagePrices]).filter(item => /bag|baggage|carry.?on|checked|personal item|luggage|free|included|\\$|R\\$|€|£/i.test(item));
   const categories = normalizeBaggageItems([...relevant, ...priceTexts]);
   const recognized = categories.filter(item => item.type !== "unspecified");
   return {
@@ -259,7 +297,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "GET" && path === "/" && env.ASSETS) return env.ASSETS.fetch(request);
-    if (request.method === "GET" && path === "/api/health") return json({ ok: true, service: "jevimvoos-ia-2", version: "2.4.0", status: "online", timestamp: new Date().toISOString() });
+    if (request.method === "GET" && path === "/api/health") return json({ ok: true, service: "jevimvoos-ia-2", version: "2.4.1", status: "online", timestamp: new Date().toISOString() });
     if (request.method === "GET" && path === "/api/db-check") {
       const config = supabaseConfig(env);
       if (!config) return json({ ok: false, service: "supabase", status: "not_configured", message: "Verifique SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY nas configurações do Worker." }, 503);
@@ -445,7 +483,7 @@ export default {
       }
       const primaryRaw = firstRaw || {};
       return json({
-        ok: true, provider: "SerpApi / Google Flights", live_search: true, version: "2.4.0",
+        ok: true, provider: "SerpApi / Google Flights", live_search: true, version: "2.4.1",
         searched_at: new Date().toISOString(), search: q, count: results.length, results,
         flexibility: { requested_days: q.flexibilityDays, offsets_requested: offsets, offsets_searched: validOffsets, date_searches: dateSearches, provider_requests: providerRequests, note: "Na ida e volta, a data de retorno é deslocada pelo mesmo número de dias para preservar a duração planejada da viagem." },
         return_selection: q.tripType === "round-trip" ? { completed: !returnSelectionIncomplete && results.length > 0, provider_requests: Math.max(0, providerRequests - dateSearches.length), dates_with_results: dateSearches.filter(item => item.status === "results").length } : null,
@@ -483,8 +521,8 @@ export default {
       const result = await serpApiRequest(bookingParams, env);
       if (result.error) return json({ ok: false, status: "provider_error", error: result.error }, 502);
       const raw = result.data;
-      const options = (raw.booking_options || []).flatMap(option => normalizeBookingOption(option, raw.search_parameters?.currency || "BRL"));
-      const baggage = baggageSummary(raw.selected_flights || [], raw.baggage_prices || null);
+      const options = (raw.booking_options || []).flatMap(option => normalizeBookingOption(option, raw.search_parameters?.currency || "BRL", tripType));
+      const baggage = baggageSummary(raw.selected_flights || [], raw.baggage_prices || null, raw.booking_options || []);
       return json({
         ok: true, selected_flights: raw.selected_flights || [], booking_options: options,
         baggage_prices: raw.baggage_prices || null, baggage,
