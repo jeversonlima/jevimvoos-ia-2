@@ -482,6 +482,12 @@ export default {
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "GET" && path === "/" && env.ASSETS) return env.ASSETS.fetch(request);
     if (request.method === "GET" && path === "/api/health") return json({ ok: true, service: "jevimvoos-ia-2", version: "2.4.3", status: "online", timestamp: new Date().toISOString() });
+    if (request.method === "POST" && path === "/api/duffel/test-search") {
+      let body;
+      try { body = await request.json(); } catch { return json({ ok: false, error: "Corpo JSON inválido." }, 400); }
+      const result = await duffelTestSearch(body, env);
+      return result.response;
+    }
     if (request.method === "GET" && path === "/api/db-check") {
       const config = supabaseConfig(env);
       if (!config) return json({ ok: false, service: "supabase", status: "not_configured", message: "Verifique SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY nas configurações do Worker." }, 503);
@@ -714,8 +720,8 @@ export default {
       });
     }
     if (request.method === "GET" && path === "/api/hotels/search") return json({ ok: false, status: "provider_not_configured", message: "A integração com provedor real de hotéis ainda não foi configurada." }, 501);
-    return json({ ok: false, error: "Rota não encontrada.", available_routes: ["GET /api/health", "GET /api/db-check", "GET /api/airports?q=palmas", "POST /api/flights/search", "POST /api/flights/booking-options", "GET /api/hotels/search"] }, 404);
+    return json({ ok: false, error: "Rota não encontrada.", available_routes: ["GET /api/health", "GET /api/db-check", "GET /api/airports?q=palmas", "POST /api/flights/search", "POST /api/flights/booking-options", "POST /api/duffel/test-search (token de teste)", "GET /api/hotels/search"] }, 404);
   }
 };
 
-export { combineRoundTrip, normalizeBookingOption, baggageSummary, normalizeBaggageItems };
+export { combineRoundTrip, normalizeBookingOption, baggageSummary, normalizeBaggageItems, normalizeDuffelBaggage };
