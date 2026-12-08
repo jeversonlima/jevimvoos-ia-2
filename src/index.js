@@ -320,8 +320,16 @@ function baggageSummary(selectedFlights, baggagePrices, bookingOptions = []) {
     for (const segment of flight.flights || []) entries.push(...baggageSourceEntries(segment.extensions || [], flight.leg || null));
   }
   for (const option of bookingOptions || []) {
-    entries.push(...baggageSourceEntries(option.extensions || [], option.leg || null));
-    entries.push(...baggageSourceEntries(option.baggage_prices || [], option.leg || null));
+    entries.push(...baggageSourceEntries(option.extensions || [], option.separate_tickets ? null : "ida e volta"));
+    // SerpApi booking_options may carry baggage policies at the combined
+    // itinerary level or separately for each ticket/leg.
+    if (option.baggage_prices && !Array.isArray(option.baggage_prices)) {
+      entries.push(...baggageSourceEntries(option.baggage_prices.together || [], "ida e volta"));
+      entries.push(...baggageSourceEntries(option.baggage_prices.departing || [], "ida"));
+      entries.push(...baggageSourceEntries(option.baggage_prices.returning || [], "volta"));
+    } else {
+      entries.push(...baggageSourceEntries(option.baggage_prices || [], option.separate_tickets ? null : "ida e volta"));
+    }
     for (const [key, leg] of [["departing", "ida"], ["returning", "volta"]]) {
       const part = option[key];
       if (!part) continue;
@@ -329,7 +337,20 @@ function baggageSummary(selectedFlights, baggagePrices, bookingOptions = []) {
       entries.push(...baggageSourceEntries(part.baggage_prices || [], leg));
     }
   }
-  entries.push(...baggageSourceEntries(baggagePrices));
+  // Top-level SerpApi baggage_prices is an object with "together",
+  // "departing" and "returning" arrays. Keep each policy attached to its leg.
+  if (baggagePrices && !Array.isArray(baggagePrices) && typeof baggagePrices === "object") {
+    entries.push(...baggageSourceEntries(baggagePrices.together || [], "ida e volta"));
+    entries.push(...baggageSourceEntries(baggagePrices.departing || [], "ida"));
+    entries.push(...baggageSourceEntries(baggagePrices.returning || [], "volta"));
+    for (const [key, value] of Object.entries(baggagePrices)) {
+      if (!["together", "departing", "returning"].includes(key)) {
+        entries.push(...baggageSourceEntries(value, null));
+      }
+    }
+  } else {
+    entries.push(...baggageSourceEntries(baggagePrices));
+  }
   const relevant = entries.filter(item => /bagagem|baggage|carry.?on|checked|personal item|mala|luggage|cabin bag|item pessoal/i.test(item.text));
   const categories = normalizeBaggageItems(relevant);
   const recognized = categories.filter(item => item.type !== "unspecified");
