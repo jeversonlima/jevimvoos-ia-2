@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#071a35">
-  <title>JevimVoos IA 2.4.1 — Pesquisa de passagens</title>
+  <title>JevimVoos IA 2.4.2 — Pesquisa de passagens</title>
   <style>
     :root{color-scheme:light;--navy:#071a35;--blue:#123c70;--gold:#d6ad55;--ink:#172338;--muted:#64748b;--line:#d9e1ec;--paper:#f4f7fb}
     *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
@@ -28,7 +28,7 @@
     .flight-meta{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:12px;font-size:13px}
     .flight-meta small{display:block;color:var(--muted);font-size:11px}.segments{font-size:12px;color:#56657a;margin-top:10px}
     .booking-list{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:13px}.booking-list a{color:#123c70;font-weight:650}.leg-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.leg{background:#f5f8fc;border-radius:9px;padding:10px;font-size:13px}.leg strong{display:block;color:#123c70;margin-bottom:5px}.baggage{font-size:12px;color:#526176;margin-top:10px}.baggage-detail{margin-top:10px;padding:10px;background:#f5f8fc;border-radius:9px;font-size:13px}.baggage-list{margin:6px 0 0;padding-left:20px}.baggage-list li{margin:4px 0}.seller-option{padding:9px 0;border-top:1px solid #edf1f6}.seller-option:first-child{border-top:0}.seller-option button{margin-top:6px}@media(max-width:640px){.leg-grid{grid-template-columns:1fr}}
-    .actions button:disabled{opacity:.55;cursor:wait}
+    .baggage-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}.baggage-item{background:#fff;border:1px solid var(--line);border-radius:9px;padding:10px;min-width:0}.baggage-item strong{display:block;color:#123c70;font-size:13px}.baggage-facts,.baggage-missing{font-size:12px;margin:6px 0 0;color:#526176}.baggage-missing{color:#8a5b16;font-weight:600}@media(max-width:640px){.baggage-grid{grid-template-columns:1fr}}\n    .actions button:disabled{opacity:.55;cursor:wait}
     @media(max-width:640px){.trip-fields{grid-template-columns:1fr 1fr}.trip-fields .wide{grid-column:span 2}.flight-top{flex-direction:column}.flight-meta{grid-template-columns:1fr 1fr}}
     .actions{display:flex;align-items:center;gap:12px;margin-top:18px;flex-wrap:wrap}button.primary{background:var(--navy);color:#fff;border:0;border-radius:10px;padding:12px 18px;font:inherit;font-weight:700;cursor:pointer}button.primary:hover{background:#123c70}
     .selected{font-size:13px;color:#176044}.note{margin-top:22px;padding:13px 15px;background:#f5f8fc;border-radius:10px;color:#59677a;font-size:13px}
@@ -36,7 +36,7 @@
   </style>
 </head>
 <body>
-<header><div class="wrap brand"><div class="mark" aria-hidden="true">✈</div><div><h1>JevimVoos IA 2.4.1</h1><p class="tag">Seu agente inteligente de viagens · Pesquisa nacional e internacional</p></div></div></header>
+<header><div class="wrap brand"><div class="mark" aria-hidden="true">✈</div><div><h1>JevimVoos IA 2.4.2</h1><p class="tag">Seu agente inteligente de viagens · Pesquisa nacional e internacional</p></div></div></header>
 <main class="wrap">
   <section class="panel" aria-labelledby="form-title">
     <h2 id="form-title">Formulário Inteligente de Pesquisa de Passagens Aéreas</h2>
@@ -172,20 +172,47 @@
     if(/checked|hold baggage|hold luggage|checked bag/i.test(text))return "Bagagem despachada";
     return text;
   }
-  function renderBaggage(categories,unclassified=[]){
-    const list=document.createElement("ul");list.className="baggage-list";
-    categories.forEach(item=>{
-      const li=document.createElement("li");
-      const amount=item.quantity?item.quantity+" unidade(s) de ":"";
-      const status=item.included===true?"Incluída sem cobrança adicional informada":item.included===false?"Não incluída / cobrança adicional indicada":"Inclusão não especificada pelo provedor";
-      const weight=item.weight_kg!==null&&item.weight_kg!==undefined?" · até "+item.weight_kg+" kg":"";
-      const dimensions=item.dimensions_text?" · dimensões: "+item.dimensions_text:"";
-      const price=item.price_text?" · preço informado: "+item.price_text:"";
-      const leg=item.leg?" · trecho: "+item.leg:"";
-      li.textContent=amount+item.label+" — "+status+weight+dimensions+price+leg;
-      list.appendChild(li);
+  function renderBaggage(categories=[],unclassified=[],missingCategories=[]){
+    const list=document.createElement("div");list.className="baggage-grid";
+    const definitions=[
+      {type:"personal_item",label:"Item pessoal"},
+      {type:"cabin_bag",label:"Bagagem de mão"},
+      {type:"checked_bag",label:"Bagagem despachada"}
+    ];
+    const legLabels={ida:"Ida",volta:"Volta"};
+    const hasLegData=categories.some(item=>item.leg==="ida"||item.leg==="volta");
+    definitions.forEach(definition=>{
+      const matches=categories.filter(item=>item.type===definition.type);
+      const legs=hasLegData?["ida","volta"]:[null];
+      legs.forEach(leg=>{
+        const scoped=matches.filter(item=>leg?item.leg===leg:!item.leg);
+        const card=document.createElement("div");card.className="baggage-item";
+        const heading=document.createElement("strong");heading.textContent=definition.label+(leg?" · "+legLabels[leg]:"");
+        card.appendChild(heading);
+        if(!scoped.length){
+          const missing=document.createElement("p");missing.className="baggage-missing";
+          missing.textContent="Não informado pelo vendedor";
+          card.appendChild(missing);
+        }else{
+          scoped.forEach(item=>{
+            const details=document.createElement("p");details.className="baggage-facts";
+            const quantity=item.quantity===null||item.quantity===undefined?"Quantidade não informada":item.quantity+" unidade(s)";
+            const weight=item.weight_kg===null||item.weight_kg===undefined?"Peso não informado":"Até "+item.weight_kg+" kg";
+            let condition=item.included===true?"Incluída; sem cobrança adicional informada":item.included===false?"Não incluída; cobrança adicional indicada":"Inclusão/cobrança não informada";
+            if(item.included===false&&!item.price_text)condition+="; valor adicional não informado";
+            const price=item.price_text?"Preço adicional informado: "+item.price_text:"Preço adicional não informado";
+            details.textContent=quantity+" · "+weight+" · "+condition+" · "+price+(item.dimensions_text?" · Dimensões: "+item.dimensions_text:"");
+            card.appendChild(details);
+          });
+        }
+        list.appendChild(card);
+      });
     });
-    unclassified.forEach(item=>{const li=document.createElement("li");li.textContent="Regra informada pelo provedor"+(item.leg?" ("+item.leg+")":"")+": "+item.source_text;list.appendChild(li);});
+    unclassified.forEach(item=>{
+      const note=document.createElement("p");note.className="baggage-missing";
+      note.textContent="Regra adicional do vendedor"+(item.leg?" ("+item.leg+")":"")+": "+item.source_text;
+      list.appendChild(note);
+    });
     return list;
   }
   function renderResults(data){
@@ -270,7 +297,7 @@
             if(info.baggage?.categories?.length||info.baggage?.unclassified?.length){
               const section=document.createElement("div");section.className="baggage-detail";
               const heading=document.createElement("strong");heading.textContent="Política de bagagem informada";section.appendChild(heading);
-              section.appendChild(renderBaggage(info.baggage.categories||[],info.baggage.unclassified||[]));box.appendChild(section);
+              section.appendChild(renderBaggage(info.baggage.categories||[],info.baggage.unclassified||[],info.baggage.missing_categories||[]));box.appendChild(section);
             }
             if(info.baggage?.status==="not_returned_by_provider"){const detail=document.createElement("p");detail.className="baggage";detail.textContent="O provedor não disponibilizou detalhes de bagagem para este itinerário. Item pessoal, mala de cabine e bagagem despachada: não informados. Confirme diretamente com a companhia ou vendedor.";box.appendChild(detail);}
             else if(info.baggage?.missing_categories?.length){
