@@ -135,7 +135,8 @@ test("baggage parser extracts category, quantity, weight, price and leg", () => 
   assert.equal(checked.price_text, "R$ 120,00");
   assert.equal(checked.leg, "ida");
   assert.equal(returnChecked.included, false);
-  assert.equal(summary.status, "provider_details_available");\n  assert.equal(summary.categories.some(item => item.leg === "volta" && item.included === false), true);
+  assert.equal(summary.status, "provider_details_available");
+  assert.equal(summary.categories.some(item => item.leg === "volta" && item.included === false), true);
 });
 
 test("baggage inclusion is not inferred from a missing provider rule", () => {
