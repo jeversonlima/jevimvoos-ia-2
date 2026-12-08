@@ -42,3 +42,18 @@ test("airport search requires at least two characters", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/airports?q=P"), {});
   assert.equal(response.status, 400);
 });
+
+test("accepts a valid calendar date and reaches provider configuration", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/flights/search", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      origin: "PMW", destination: "GRU", trip_type: "one-way",
+      departure_date: "2027-02-28", adults: 1, children: 0,
+      travel_class: "economy", flexibility_days: 0, stops: "any"
+    })
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.status, "provider_credentials_required");
+});
