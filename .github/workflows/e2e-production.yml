@@ -11,18 +11,29 @@ on:
         description: Destination IATA code
         required: true
         default: GRU
+  workflow_run:
+    workflows:
+      - Deploy JevimVoos IA to Cloudflare
+    types:
+      - completed
+    branches:
+      - main
 
 jobs:
   production-e2e:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
       - name: Run live production integration tests
         env:
-          E2E_ORIGIN: ${{ inputs.origin }}
-          E2E_DESTINATION: ${{ inputs.destination }}
+          E2E_ORIGIN: ${{ inputs.origin || 'PMW' }}
+          E2E_DESTINATION: ${{ inputs.destination || 'GRU' }}
+          JEVIMVOOS_BASE_URL: ${{ vars.JEVIMVOOS_BASE_URL || 'https://jevimvoos-ia-2.jeverson-lima.workers.dev' }}
         run: node scripts/e2e-production.mjs
