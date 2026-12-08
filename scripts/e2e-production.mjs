@@ -25,7 +25,7 @@ function futureDate(days) {
 }
 
 const health = await request("/api/health");
-check("health", health.ok && health.body.version === "2.4.1", { http_status: health.status, response: health.body });
+check("health", health.ok && health.body.version === "2.4.2", { http_status: health.status, response: health.body });
 const page = await request("/");
 check("stable_interface", page.ok && /JevimVoos IA 2\.4/.test(page.body.raw || ""), { http_status: page.status, contains_brand: /JevimVoos IA 2\.4/.test(page.body.raw || "") });
 const db = await request("/api/db-check");
