@@ -272,11 +272,11 @@ export default {
     if (request.method === "GET" && path === "/api/airports") {
       const q = (url.searchParams.get("q") || "").trim();
       if (q.length < 2) return json({ ok: false, error: "Informe q com pelo menos 2 caracteres." }, 400);
-      if (q.length > 80 || !/^[\\p{L}\\p{N} .,'’-]+$/u.test(q)) return json({ ok: false, error: "Termo de pesquisa inválido." }, 400);
+      if (q.length > 80 || !/^[\p{L}\p{N} .,'’-]+$/u.test(q)) return json({ ok: false, error: "Termo de pesquisa inválido." }, 400);
       const config = supabaseConfig(env);
       if (!config) return json({ ok: false, error: "Supabase não configurado." }, 503);
       const pattern = q.replace(/[%_*]/g, "").replace(/,/g, " ").trim();
-      const normalized = pattern.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase("pt-BR");
+      const normalized = pattern.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
       try {
         // Pesquisa direta no catálogo original, preservando todos os campos de origem.
         const airportParams = new URLSearchParams({
@@ -350,7 +350,7 @@ export default {
         airports.sort((a, b) => {
           const score = airport => {
             const code = (airport.iata_code || "").toLocaleLowerCase();
-            const city = (airport.display_city || airport.city || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase("pt-BR");
+            const city = (airport.display_city || airport.city || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
             const name = (airport.name || "").toLocaleLowerCase();
             if (code === normalized) return 0;
             if (city === normalized) return 1;
