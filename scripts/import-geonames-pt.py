@@ -139,27 +139,44 @@ def main():
     print(f"Nomes em português ligados às localidades dos aeroportos: {relevant_portuguese_rows}")
     print(f"Códigos de idioma encontrados (amostra): {dict(sorted(language_counts.items(), key=lambda item: -item[1])[:15])}")
 
-    records, covered_airports = [], set()
+    records_by_key = {}
+    airports_with_pt_name_data = set()
+    airports_with_distinct_pt_alias = set()
     airport_by_id = {airport["id"]: airport for airport in airports}
     for geoname_id, names in aliases.items():
-        for airport_id in geoname_to_airports[geoname_id]:
+        matched_airport_ids = geoname_to_airports[geoname_id]
+        # Count coverage whenever GeoNames has a Portuguese name for the matched
+        # locality, even when that name is identical to the existing city label.
+        airports_with_pt_name_data.update(matched_airport_ids)
+        for airport_id in matched_airport_ids:
             airport = airport_by_id[airport_id]
             city = airport.get("city") or ""
             for alias, preferred in names:
                 if norm(alias) == norm(city):
                     continue
-                records.append({
+                record = {
                     "airport_id": airport_id,
                     "language_code": "pt",
                     "city_name": city,
                     "city_alias": alias,
                     "is_preferred": preferred,
                     "source": "GeoNames alternateNamesV2 (CC BY 4.0)",
-                })
-                covered_airports.add(airport_id)
+                }
+                record_key = (airport_id, "pt", norm(alias))
+                records_by_key[record_key] = record
+                airports_with_distinct_pt_alias.add(airport_id)
 
-    print(f"Aeroportos cobertos por nomes alternativos pt: {len(covered_airports)} de {len(airports)}")
-    print(f"Aliases preparados: {len(records)}")
+    records = list(records_by_key.values())
+    print(
+        "Aeroportos com nome em português identificado no GeoNames "
+        f"(incluindo nomes iguais ao original): {len(airports_with_pt_name_data)} "
+        f"de {len(airports)}"
+    )
+    print(
+        "Aeroportos com alias pt diferente do nome original: "
+        f"{len(airports_with_distinct_pt_alias)} de {len(airports)}"
+    )
+    print(f"Aliases únicos preparados: {len(records)}")
     for start in range(0, len(records), 300):
         batch = records[start:start + 300]
         response = SESSION.post(
@@ -175,7 +192,7 @@ def main():
 
     print("Importação concluída. Nenhuma linha da tabela public.airports foi modificada.")
     print("Fonte e atribuição: GeoNames, https://www.geonames.org/ — CC BY 4.0")
-    print(f"Cobertura real: {len(covered_airports)}/{len(airports)} aeroportos ativos.")
+    print(f"Cobertura GeoNames pt identificada: {len(airports_with_pt_name_data)}/{len(airports)} aeroportos ativos.")
 
 
 if __name__ == "__main__":
