@@ -202,11 +202,12 @@
       const card=document.createElement("article");card.className="flight-card";
       const stops=flight.stops===0?"Direto":flight.stops+" escala(s)";
       const price=flight.price==null?"Preço total não informado":money(flight.price,flight.currency);
+      const priceScope=flight.trip_type==="round-trip"?(flight.price_scope==="round_trip_total"?"Total de ida e volta informado pelo provedor":"Total da viagem não confirmado pelo provedor"):"Tarifa de ida informada pelo provedor";
       const numbers=(flight.flight_numbers||[]).join(", ");
       const baggage=flight.baggage_information?.length?flight.baggage_information.map(translateBaggageText).join(" · "):"Detalhes não informados pelo provedor";
       const score=flight.balance_score==null?"Comparação limitada: dados insuficientes":("Índice de equilíbrio: "+flight.balance_score+"/100");
       const dates=flight.searched_departure_date?("Data pesquisada: "+flight.searched_departure_date+(flight.searched_return_date?" · volta "+flight.searched_return_date:"")):"";
-      card.innerHTML='<div class="flight-top"><div><div class="flight-airline">'+escapeHtml(flight.airline)+'</div><div class="segments">'+escapeHtml(numbers)+'</div><div class="segments">'+escapeHtml(dates)+'</div><div class="segments">'+escapeHtml(score)+' · menor é melhor</div></div><div class="flight-price">'+escapeHtml(price)+'</div></div>';
+      card.innerHTML='<div class="flight-top"><div><div class="flight-airline">'+escapeHtml(flight.airline)+'</div><div class="segments">'+escapeHtml(numbers)+'</div><div class="segments">'+escapeHtml(dates)+'</div><div class="segments">'+escapeHtml(score)+' · menor é melhor</div></div><div><div class="flight-price">'+escapeHtml(price)+'</div><div class="segments">'+escapeHtml(priceScope)+'</div></div></div>';
       if(flight.trip_type==="round-trip"&&flight.outbound&&flight.return){
         const leg=(label,item)=>'<div class="leg"><strong>'+label+'</strong><div><b>Saída:</b> '+escapeHtml(item.departure?.time||"Não informada")+'</div><div><b>Chegada:</b> '+escapeHtml(item.arrival?.time||"Não informada")+'</div><div><b>Duração:</b> '+escapeHtml(duration(item.total_duration_minutes))+' · '+escapeHtml(item.stops===0?"Direto":item.stops+" escala(s)")+'</div><div><b>Voos:</b> '+escapeHtml((item.flight_numbers||[]).join(", ")||"Não informado")+'</div></div>';
         card.insertAdjacentHTML("beforeend",'<div class="leg-grid">'+leg("IDA",flight.outbound)+leg("VOLTA",flight.return)+'</div>');
@@ -234,7 +235,19 @@
             if(info.booking_options?.length){
               info.booking_options.forEach(option=>{
                 const row=document.createElement("div");row.className="seller-option";
-                const title=document.createElement("strong");title.textContent=option.seller+" · "+option.leg+" · "+money(option.price,option.currency);row.appendChild(title);
+                const title=document.createElement("strong");
+                const scopeLabel=option.price_scope==="round_trip_total"?"total ida e volta":option.price_scope==="leg_only"?"somente este trecho":"total da ida";
+                title.textContent=option.seller+" · "+option.leg+" · "+money(option.price,option.currency)+" ("+scopeLabel+")";
+                row.appendChild(title);
+                if(option.ticket_structure==="separate_tickets"&&option.combined_total_price!==null){
+                  const total=document.createElement("div");total.className="baggage";
+                  total.textContent="Soma indicativa dos dois bilhetes: "+money(option.combined_total_price,option.combined_total_currency)+". "+(option.combined_total_note||"Os trechos podem exigir compras separadas.");
+                  row.appendChild(total);
+                }else if(option.ticket_structure==="separate_tickets"){
+                  const total=document.createElement("div");total.className="baggage";
+                  total.textContent="Bilhetes separados: o provedor não informou preços comparáveis para somar os dois trechos.";
+                  row.appendChild(total);
+                }
                 if(option.direct_url){const a=document.createElement("a");a.href=option.direct_url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="Abrir página do vendedor";row.appendChild(document.createElement("br"));row.appendChild(a);}
                 if(option.booking_action){
                   const actionButton=document.createElement("button");actionButton.type="button";actionButton.className="primary";actionButton.textContent="Continuar para opções no Google";
@@ -246,7 +259,7 @@
                   });
                   row.appendChild(document.createElement("br"));row.appendChild(actionButton);
                 }
-                if(option.baggage_prices?.length){const bag=document.createElement("div");bag.className="baggage";bag.textContent="Bagagem: "+JSON.stringify(option.baggage_prices);row.appendChild(bag);}
+                if(option.baggage_prices?.length){const bag=document.createElement("div");bag.className="baggage";bag.textContent="Valores/regras de bagagem deste vendedor: "+option.baggage_prices.map(item=>typeof item==="string"?item:JSON.stringify(item)).join("; ");row.appendChild(bag);}
                 box.appendChild(row);
               });
             }else{box.textContent="O provedor não retornou links individuais para esta opção. Use o link geral do Google Flights, quando disponível.";}
