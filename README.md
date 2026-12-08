@@ -9,6 +9,10 @@ Aplicação de pesquisa de aeroportos e passagens aéreas, com interface em port
 - Informações e preços de bagagem retornados na consulta de compra são normalizados junto com extensões do vendedor e exibidos na interface.
 - GitHub Actions atualizado para versões compatíveis com Node.js 24.
 
+## Implantação automática
+
+O workflow `.github/workflows/deploy-cloudflare.yml` executa os testes e publica o Worker `jevimvoos-ia-2` na Cloudflare em cada push para `main`, usando os secrets `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID`. Também pode ser iniciado manualmente na aba Actions.
+
 ## Funcionalidades disponíveis
 
 - Origem e destino vazios por padrão; seleção obrigatória de aeroportos válidos pelo autocomplete.
@@ -71,9 +75,9 @@ npm run dev
 
 O GitHub Actions executa os testes automatizados e verificações de sintaxe em cada push e pull request para main.
 
-## Implantação
+## Validação após implantação
 
-Cloudflare Workers Builds deve publicar com `npx wrangler deploy` na raiz do repositório. Depois do deploy, valide:
+Depois do deploy, valide:
 1. `/api/health` — versão 2.4.1.
 2. `/api/db-check` — Supabase conectado.
 3. `/api/airports?q=Palmas` — autocomplete com PMW.
