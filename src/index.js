@@ -197,12 +197,12 @@ function normalizeBookingOption(option, rawCurrency, tripType = "one-way") {
     : [{ leg: tripType === "round-trip" ? "ida e volta" : "ida", value: option.together || option }];
   const values = sources.filter(item => item.value);
   const priced = values.map(item => ({
-    price: Number(item.value.price),
+    price: item.value.price === null || item.value.price === undefined || item.value.price === "" ? null : Number(item.value.price),
     currency: item.value.local_prices?.[0]?.currency || rawCurrency || "BRL",
     seller: item.value.book_with || item.value.booking_provider || item.value.provider || option.book_with || "Vendedor"
   }));
   const combined = separate && priced.length === 2
-    && priced.every(item => Number.isFinite(item.price) && item.price >= 0)
+    && priced.every(item => item.price !== null && Number.isFinite(item.price) && item.price >= 0)
     && priced[0].currency === priced[1].currency
     ? { price: priced[0].price + priced[1].price, currency: priced[0].currency } : null;
   const groupId = crypto.randomUUID();
@@ -212,7 +212,7 @@ function normalizeBookingOption(option, rawCurrency, tripType = "one-way") {
     const requestUrl = safeHttpsUrl(request.url);
     const directUrl = safeHttpsUrl(value.booking_url || value.url || option.booking_url || option.url) || (!request.post_data ? requestUrl : null);
     const currency = value.local_prices?.[0]?.currency || rawCurrency || "BRL";
-    const price = Number.isFinite(Number(value.price)) ? Number(value.price) : null;
+    const price = value.price !== null && value.price !== undefined && value.price !== "" && Number.isFinite(Number(value.price)) ? Number(value.price) : null;
     return {
       leg: item.leg,
       seller: value.book_with || value.booking_provider || value.provider || option.book_with || "Vendedor",
