@@ -1,8 +1,8 @@
-# JevimVoos IA 2.4.1
+# JevimVoos IA 2.4.2
 
 Aplicação de pesquisa de aeroportos e passagens aéreas, com interface em português brasileiro servida pelo Cloudflare Workers, catálogo no Supabase e integração com SerpApi / Google Flights.
 
-## Melhorias 2.4.1
+## Melhorias 2.4.2
 
 - Preço de ida e volta é rotulado como total do itinerário somente quando o provedor retorna esse valor; ausência de preço permanece como não informado.
 - Opções com bilhetes separados exibem preço por trecho e soma indicativa somente quando ambos os valores e moedas são comparáveis; a soma não é apresentada como tarifa única nem como checkout combinado.
@@ -13,7 +13,7 @@ Aplicação de pesquisa de aeroportos e passagens aéreas, com interface em port
 
 O workflow `.github/workflows/deploy-cloudflare.yml` executa os testes e publica o Worker `jevimvoos-ia-2` na Cloudflare em cada push para `main`, usando os secrets `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID`. Também pode ser iniciado manualmente na aba Actions.
 
-## Funcionalidades disponíveis
+- Bagagem normalizada por categoria, com quantidade, peso, dimensões, preço e trecho quando esses campos são retornados pelo vendedor; dados ausentes permanecem explicitamente não informados.\n\n## Funcionalidades disponíveis
 
 - Origem e destino vazios por padrão; seleção obrigatória de aeroportos válidos pelo autocomplete.
 - Busca de aeroportos por cidade, nome, país ou código IATA.
