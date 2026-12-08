@@ -41,3 +41,13 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy --name jevimvoos-ia-2-staging
+
+      - name: Smoke test Duffel test API using Worker secret
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --silent --show-error --fail-with-body \
+            -X POST "https://jevimvoos-ia-2-staging.jeverson-lima.workers.dev/api/duffel/test-search" \
+            -H "content-type: application/json" \
+            --data '{"origin":"BTS","destination":"ABV","trip_type":"one-way","departure_date":"2027-01-15","adults":1,"children":0,"travel_class":"economy"}')"
+          node -e 'const d=JSON.parse(process.argv[1]); if (!d.ok || d.environment !== "test") { console.error(JSON.stringify(d)); process.exit(1); } console.log(JSON.stringify({ok:d.ok,provider:d.provider,environment:d.environment,offer_request_id:d.offer_request_id,count:d.count,offers:d.offers?.map(o=>({id:o.id,owner:o.owner,total_amount:o.total_amount,total_currency:o.total_currency,detail_status:o.detail_status,baggage:o.baggage}))},null,2));' "$response"
