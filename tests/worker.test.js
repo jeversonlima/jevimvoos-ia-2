@@ -57,3 +57,10 @@ test("accepts a valid calendar date and reaches provider configuration", async (
   assert.equal(response.status, 503);
   assert.equal(body.status, "provider_credentials_required");
 });
+
+test("accepts Portuguese airport search terms", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/airports?q=Palmas"), {});
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "Supabase não configurado.");
+});
