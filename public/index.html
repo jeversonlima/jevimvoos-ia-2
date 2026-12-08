@@ -177,11 +177,15 @@
     categories.forEach(item=>{
       const li=document.createElement("li");
       const amount=item.quantity?item.quantity+" unidade(s) de ":"";
-      const status=item.included===true?"Incluída gratuitamente":item.included===false?"Não incluída / pode ter cobrança":"Condição não especificada";
-      li.textContent=amount+item.label+" — "+status+(item.price_text?" ("+item.price_text+")":"");
+      const status=item.included===true?"Incluída sem cobrança adicional informada":item.included===false?"Não incluída / cobrança adicional indicada":"Inclusão não especificada pelo provedor";
+      const weight=item.weight_kg!==null&&item.weight_kg!==undefined?" · até "+item.weight_kg+" kg":"";
+      const dimensions=item.dimensions_text?" · dimensões: "+item.dimensions_text:"";
+      const price=item.price_text?" · preço informado: "+item.price_text:"";
+      const leg=item.leg?" · trecho: "+item.leg:"";
+      li.textContent=amount+item.label+" — "+status+weight+dimensions+price+leg;
       list.appendChild(li);
     });
-    unclassified.forEach(item=>{const li=document.createElement("li");li.textContent="Regra informada pelo provedor: "+item.source_text;list.appendChild(li);});
+    unclassified.forEach(item=>{const li=document.createElement("li");li.textContent="Regra informada pelo provedor"+(item.leg?" ("+item.leg+")":"")+": "+item.source_text;list.appendChild(li);});
     return list;
   }
   function renderResults(data){
@@ -226,7 +230,7 @@
             const info=await response.json();if(!response.ok||!info.ok)throw new Error(info.error||"Opções de compra indisponíveis.");
             const flightBag=card.querySelector(".baggage");
             const bagLabels={personal_item:"item pessoal",cabin_bag:"mala de cabine",checked_bag:"bagagem despachada"};
-            const known=(info.baggage?.categories||[]).map(item=>item.label+(item.quantity?" ("+item.quantity+" unidade(s))":"")+(item.included===true?" — incluída":item.included===false?" — não incluída / pode ter cobrança":" — condição não especificada"));
+            const known=(info.baggage?.categories||[]).map(item=>item.label+(item.quantity?" ("+item.quantity+" unidade(s))":"")+(item.weight_kg!==null&&item.weight_kg!==undefined?" · "+item.weight_kg+" kg":"")+(item.included===true?" — incluída sem cobrança adicional informada":item.included===false?" — cobrança adicional indicada":" — inclusão não especificada")+(item.price_text?" · "+item.price_text:"")+(item.leg?" · "+item.leg:""));
             const missing=(info.baggage?.missing_categories||[]).map(type=>bagLabels[type]||type);
             flightBag.textContent=known.length
               ? "Bagagem informada: "+known.join("; ")+(missing.length?". Não informado: "+missing.join(", "):".")
