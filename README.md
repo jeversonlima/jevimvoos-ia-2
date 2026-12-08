@@ -1,67 +1,79 @@
-# JevimVoos IA 2.3
+# JevimVoos IA 2.4
 
-Aplicação de pesquisa de aeroportos e passagens, com interface servida pelo Cloudflare Workers, catálogo no Supabase e integração opcional com SerpApi / Google Flights.
+Aplicação de pesquisa de aeroportos e passagens aéreas, com interface em português brasileiro servida pelo Cloudflare Workers, catálogo no Supabase e integração com SerpApi / Google Flights.
 
-## Interface
+## Funcionalidades disponíveis
 
-- Flexibilidade configurável de 0 a ±3 dias (padrão ±3); os resultados mostram as datas pesquisadas.
-- Comparador com pesos relativos de preço (50%), duração (30%) e escalas (20%); pesos ausentes são redistribuídos e a pontuação é comparativa apenas dentro dos resultados retornados.
-- Em ida e volta, cada data de ida desloca a data de volta pelo mesmo número de dias, preservando a duração da viagem.
-- A flexibilidade pode executar até 7 pesquisas de ida; em ida e volta, até 14 chamadas ao provedor (uma pesquisa por data e uma consulta de retorno para cada data com opção selecionável). Verifique a franquia antes de usar.
-
-- Página inicial `/` com Origem e Destino vazios por padrão.
-- Autocomplete por cidade, nome do aeroporto ou código IATA.
-- O usuário precisa selecionar um aeroporto válido.
-- Formulário de passagens: ida e volta ou somente ida, datas, adultos, crianças, classe e escalas.
-- Resultados de ida e volta selecionam voos de retorno usando o `departure_token` do voo de ida (até três opções de ida verificadas por pesquisa para limitar chamadas ao provedor).
-- Resultados exibem separadamente ida e volta, duração e escalas por trecho, além do preço retornado pelo provedor após a seleção.
-- Opções de compra são consultadas por `booking_token`; links diretos e ações de continuação do Google são apresentados quando retornados pelo provedor.
-- Regras e preços de bagagem são exibidos quando retornados nos detalhes do voo ou na consulta de compra; ausência de informação é explicitada.
+- Origem e destino vazios por padrão; seleção obrigatória de aeroportos válidos pelo autocomplete.
+- Busca de aeroportos por cidade, nome, país ou código IATA.
+- Catálogo OurAirports importado no Supabase; nomes originais e códigos IATA/ICAO são preservados.
+- Aliases de cidade em português provenientes do GeoNames, quando há correspondência geográfica identificável.
+- Ida e volta ou somente ida; passageiros, classe, escalas e flexibilidade de 0 a ±3 dias.
+- Para ida e volta, o retorno é deslocado pelo mesmo número de dias para preservar a duração planejada.
+- Comparador relativo: preço 50%, duração 30% e escalas 20%; dados ausentes têm pesos redistribuídos.
+- Consulta de opções de compra por booking token quando o provedor fornece essa opção.
+- Exibição separada de item pessoal, mala de cabine e bagagem despachada somente quando os dados são informados pelo provedor.
+- Preços, regras de bagagem e disponibilidade devem ser confirmados no vendedor. A aplicação não emite bilhetes nem garante reserva.
 
 ## API
 
-- `GET /api/health` — estado da API.
-- `GET /api/db-check` — verifica a conexão com o catálogo Supabase.
-- `GET /api/airports?q=...` — pesquisa aeroportos ativos.
-- `POST /api/flights/search` — pesquisa passagens via SerpApi / Google Flights.
-- `POST /api/flights/booking-options` — consulta opções de compra para um resultado selecionado.
-- `GET /api/hotels/search` — ainda não conectado a um fornecedor.
+- `GET /api/health` — versão e estado do Worker.
+- `GET /api/db-check` — conectividade com Supabase.
+- `GET /api/airports?q=...` — autocomplete.
+- `POST /api/flights/search` — pesquisa de voos.
+- `POST /api/flights/booking-options` — opções de compra.
+- `GET /api/hotels/search` — retorna 501 até que um fornecedor real de hotéis seja configurado.
 
-## SerpApi / Google Flights
+## Provedor de voos e custos
 
-Crie uma conta em https://serpapi.com/users/sign_up e obtenha uma API key. O plano gratuito da SerpApi oferece uma franquia mensal limitada (atualmente 250 pesquisas/mês; confira a página de preços para condições vigentes).
+Configure `SERPAPI_API_KEY` como Secret no Cloudflare Worker. A chave não deve ser incluída no HTML, no GitHub ou em respostas públicas.
 
-Configure `SERPAPI_API_KEY` como secret no Cloudflare Workers:
-Workers & Pages → `jevimvoos-ia-2` → Settings → Variables and Secrets → Add → Secret.
+A pesquisa com flexibilidade pode fazer até 7 buscas de data de ida e, em ida e volta, uma consulta adicional de retorno por data que tenha opção selecionável. O número de chamadas depende dos resultados e pode consumir rapidamente a franquia mensal. A interface deve sempre informar que preço, disponibilidade, taxas e bagagem precisam ser confirmados no vendedor.
 
-A chave é usada exclusivamente no Worker e nunca é enviada ao navegador. Não a coloque no GitHub, no HTML ou em mensagens públicas.
+## Supabase
 
-A integração consulta `engine=google_flights`, com parâmetros de rota, datas, passageiros, classe, moeda BRL, mercado Brasil e filtro de escalas. Para ida e volta, o Worker seleciona até três opções de ida e faz uma consulta adicional por `departure_token` para recuperar voos de retorno. Os resultados são combinados por itinerário; as opções de compra são consultadas por `booking_token`, incluindo os campos de vendedor, link/ação de reserva e bagagem quando o provedor os fornece.
-
-**Limites importantes:** a seleção de ida e volta pode realizar até quatro pesquisas SerpApi por envio (uma busca inicial e até três seleções de retorno), consumindo a franquia conforme as regras do plano e o cache do provedor. O plano gratuito não é ilimitado. Resultados de terceiros podem variar; preços, bagagem e disponibilidade precisam ser confirmados no vendedor. A API não emite bilhetes nem garante reserva. A flexibilidade de ±3 dias ainda não está implementada.
-
-## Catálogo de aeroportos
-
-Fonte: [OurAirports](https://ourairports.com/data/), conjunto de dados de domínio público. O banco contém 8.800 aeroportos com código IATA na última importação verificada.
-
-A Edge Function `import-airports` faz importação controlada. Tabelas e migrações:
-- `0001_airports.sql` — tabela, índices e RLS.
-- `0002_expose_airports_read_only.sql` — leitura pública somente.
-- `0003_airport_catalog_import_tracking.sql` — estado privado da importação.
-
-## Cloudflare
-
-O `wrangler.toml` publica `public/` como assets e mantém as rotas de API no Worker. Configure também:
+Configure no Cloudflare:
 - `SUPABASE_URL`
 - `SUPABASE_PUBLISHABLE_KEY`
-- `SERPAPI_API_KEY` (secret)
 
-O Workers Builds deve executar `npx wrangler deploy` na raiz do repositório. Verifique o deploy e teste `/api/health`, `/api/db-check` e `/api/airports?q=palmas`.
+A tabela `public.airports` é tratada como catálogo original e somente leitura pela aplicação. A tabela `public.airport_localized_names` armazena aliases. O importador usa o segredo administrativo exclusivamente no GitHub Actions; nunca exponha essa chave no Worker ou no navegador.
 
-## Segurança e limites
+## Atualização GeoNames
 
-- Nunca expor chaves secretas no cliente.
-- A busca de aeroportos é somente leitura e depende de RLS.
-- A API de voos retorna erro explícito se `SERPAPI_API_KEY` não estiver configurada.
-- Tarifas e disponibilidade não são simuladas.
-- Pesquisa de hotéis e emissão de passagens ainda não estão integradas.
+Workflow: `.github/workflows/import-geonames-pt.yml`.
+
+- Execução manual via workflow_dispatch.
+- Execução semanal às terças-feiras, 09:54 no horário de Brasília (12:54 UTC).
+- Segredos necessários no GitHub Actions: `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`.
+- O processo cruza nomes alternativos multilíngues com localidades habitadas no mesmo país, e só grava nomes portugueses explícitos da fonte GeoNames.
+- Nomes próprios não são traduzidos por inferência.
+- Os registros originais e códigos IATA/ICAO não são alterados.
+- GeoNames: https://www.geonames.org/ — licença CC BY 4.0; atribuição necessária.
+
+A conclusão do workflow indica que o processo terminou, mas a cobertura precisa ser lida nos logs e conferida no banco; não significa que todos os aeroportos tenham alias.
+
+## Testes
+
+Execute localmente:
+```bash
+npm install
+npm test
+node --check src/index.js
+npm run dev
+```
+
+O GitHub Actions executa os testes automatizados e verificações de sintaxe em cada push e pull request para main.
+
+## Implantação
+
+Cloudflare Workers Builds deve publicar com `npx wrangler deploy` na raiz do repositório. Depois do deploy, valide:
+1. `/api/health` — versão 2.4.0.
+2. `/api/db-check` — Supabase conectado.
+3. `/api/airports?q=Palmas` — autocomplete com PMW.
+4. Uma pesquisa de ida e volta e outra somente ida, usando datas futuras.
+
+## Ainda depende de integração externa
+
+- Pesquisa de hotéis: requer escolha e credenciais de um fornecedor real.
+- Reserva/emissão: não implementadas; os links de vendedores são apenas opções retornadas pelo provedor.
+- Proteção de tráfego e CORS de produção: configurar os domínios públicos definitivos e política de rate limiting na camada Cloudflare antes de abrir o serviço ao público.
