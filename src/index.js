@@ -584,4 +584,4 @@ export default {
   }
 };
 
-export { combineRoundTrip, normalizeBookingOption, baggageSummary };
+export { combineRoundTrip, normalizeBookingOption, baggageSummary, normalizeBaggageItems };
