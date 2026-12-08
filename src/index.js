@@ -243,51 +243,101 @@ function flattenBaggageText(value, output = []) {
   return output;
 }
 
+function baggageSourceEntries(value, leg = null, output = []) {
+  if (value === null || value === undefined) return output;
+  if (typeof value === "string" || typeof value === "number") {
+    output.push({ text: String(value), leg });
+    return output;
+  }
+  if (Array.isArray(value)) {
+    value.forEach(item => baggageSourceEntries(item, leg, output));
+    return output;
+  }
+  if (typeof value === "object") {
+    // Keep provider field names alongside values so structured baggage objects
+    // remain understandable instead of being flattened into anonymous strings.
+    for (const [key, item] of Object.entries(value)) {
+      if (item === null || item === undefined) continue;
+      if (typeof item === "object") baggageSourceEntries(item, leg, output);
+      else output.push({ text: `${key.replace(/[_-]/g, " ")}: ${String(item)}`, leg });
+    }
+  }
+  return output;
+}
+
 function normalizeBaggageItems(values) {
-  const unique = [...new Set(values.map(value => String(value).trim()).filter(Boolean))];
-  return unique.map(sourceText => {
-    const text = sourceText.toLowerCase();
+  const entries = values.map(value => typeof value === "string" ? { text: value, leg: null } : value)
+    .filter(item => item && String(item.text || "").trim());
+  const seen = new Set();
+  return entries.flatMap(entry => {
+    const sourceText = String(entry.text).trim();
+    const text = sourceText.toLocaleLowerCase("pt-BR");
+    const key = `${entry.leg || ""}|${text}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
     let type = "unspecified", label = "Regra de bagagem não classificada";
     if (/personal item|small bag|under.?seat|item pessoal|artigo pessoal|bolsa pequena|mochila/.test(text)) {
-      type = "personal_item"; label = "Item pessoal (bolsa pequena ou mochila)";
+      type = "personal_item"; label = "Item pessoal";
     } else if (/carry.?on|cabin bag|hand baggage|hand luggage|bagagem de mão|mala de cabine/.test(text)) {
       type = "cabin_bag"; label = "Bagagem de mão (mala de cabine)";
     } else if (/checked|hold baggage|hold luggage|checked bag|bagagem despachada|mala despachada/.test(text)) {
       type = "checked_bag"; label = "Bagagem despachada";
     }
-    const quantityMatch = text.match(/(?:^|\b)(\d+)\s*(?:free\s*)?(?:carry.?on|cabin|checked|bag|baggage|luggage)/i)
-      || text.match(/(?:carry.?on|cabin|checked|bag|baggage|luggage)\s*(?:x|:)?\s*(\d+)/i);
+    const quantityMatch = text.match(/(?:^|\b)(\d+)\s*(?:free\s*)?(?:personal item|carry.?on|cabin|checked|bag|baggage|luggage|item|mala)/i)
+      || text.match(/(?:personal item|carry.?on|cabin|checked|bag|baggage|luggage|item|mala)\s*(?:x|:)?\s*(\d+)/i);
     const quantity = quantityMatch ? Number(quantityMatch[1]) : null;
-    const included = /not included|excluded|extra charge|additional fee|custo adicional|não inclu[ií]d[oa]/i.test(text) ? false
-      : /free|included|complimentary|grátis|gratuita|inclu[ií]d[oa]/i.test(text) ? true : null;
-    const priceMatch = sourceText.match(/(?:R\$|US\$|\$|€|£)\s?\d+(?:[.,]\d{1,2})?/);
-    return { type, label, quantity, included, price_text: priceMatch?.[0] || null, source_text: sourceText };
+    const excluded = /not included|excluded|extra charge|additional fee|at a charge|custo adicional|não inclu[ií]d[oa]|cobrado à parte|cobrança à parte/i.test(text);
+    const included = excluded ? false
+      : /free|included|complimentary|grátis|gratuita|gratuito|inclu[ií]d[oa]|sem custo/i.test(text) ? true : null;
+    const priceMatch = sourceText.match(/(?:R\$|BRL\s?|US\$|USD\s?|\$|€|£)\s?\d+(?:[.,]\d{1,2})?/i);
+    const weightMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(kg|quilo(?:s)?|lb|lbs|pounds?)\b/i);
+    const weightKg = weightMatch
+      ? Number(weightMatch[1].replace(",", ".")) * (/\b(lb|lbs|pounds?)\b/i.test(weightMatch[2]) ? 0.45359237 : 1)
+      : null;
+    const dimensionsMatch = sourceText.match(/\b\d{2,3}\s*[x×]\s*\d{2,3}\s*[x×]\s*\d{2,3}\s*(?:cm|in)?\b/i);
+    return [{
+      type, label, quantity, included,
+      price_text: priceMatch?.[0] || null,
+      weight_kg: weightKg === null ? null : Math.round(weightKg * 100) / 100,
+      dimensions_text: dimensionsMatch?.[0] || null,
+      leg: entry.leg || null,
+      source_text: sourceText
+    }];
   });
 }
 
 function baggageSummary(selectedFlights, baggagePrices, bookingOptions = []) {
-  const segments = (selectedFlights || []).flatMap(flight => flight.flights || []);
-  const extensions = [
-    ...(selectedFlights || []).flatMap(flight => flight.extensions || []),
-    ...segments.flatMap(segment => segment.extensions || []),
-    ...(bookingOptions || []).flatMap(option => [...(option.extensions || []), ...(option.departing?.extensions || []), ...(option.returning?.extensions || [])])
-  ];
-  const optionBaggagePrices = (bookingOptions || []).flatMap(option => [
-    ...(option.baggage_prices || []),
-    ...(option.departing?.baggage_prices || []),
-    ...(option.returning?.baggage_prices || [])
-  ]);
-  const relevant = extensions.filter(item => /bagagem|baggage|carry.?on|checked|personal item|mala|luggage|cabin bag/i.test(String(item)));
-  const priceTexts = flattenBaggageText([baggagePrices, optionBaggagePrices]).filter(item => /bag|baggage|carry.?on|checked|personal item|luggage|free|included|\\$|R\\$|€|£/i.test(item));
-  const categories = normalizeBaggageItems([...relevant, ...priceTexts]);
+  const entries = [];
+  for (const flight of selectedFlights || []) {
+    entries.push(...baggageSourceEntries(flight.extensions || [], flight.leg || null));
+    for (const segment of flight.flights || []) entries.push(...baggageSourceEntries(segment.extensions || [], flight.leg || null));
+  }
+  for (const option of bookingOptions || []) {
+    entries.push(...baggageSourceEntries(option.extensions || [], option.leg || null));
+    entries.push(...baggageSourceEntries(option.baggage_prices || [], option.leg || null));
+    for (const [key, leg] of [["departing", "ida"], ["returning", "volta"]]) {
+      const part = option[key];
+      if (!part) continue;
+      entries.push(...baggageSourceEntries(part.extensions || [], leg));
+      entries.push(...baggageSourceEntries(part.baggage_prices || [], leg));
+    }
+  }
+  entries.push(...baggageSourceEntries(baggagePrices));
+  const relevant = entries.filter(item => /bagagem|baggage|carry.?on|checked|personal item|mala|luggage|cabin bag|item pessoal/i.test(item.text));
+  const categories = normalizeBaggageItems(relevant);
   const recognized = categories.filter(item => item.type !== "unspecified");
+  const types = ["personal_item", "cabin_bag", "checked_bag"];
+  const missing = types.filter(type => !recognized.some(item => item.type === type));
   return {
-    information: [...new Set(relevant.map(String))],
+    information: [...new Set(relevant.map(item => item.text))],
     prices: baggagePrices || null,
     categories: recognized,
     unclassified: categories.filter(item => item.type === "unspecified"),
-    missing_categories: ["personal_item", "cabin_bag", "checked_bag"].filter(type => !recognized.some(item => item.type === type)),
-    status: recognized.length ? (categories.some(item => item.type === "unspecified") ? "partial" : "provider_details_available") : "not_returned_by_provider"
+    missing_categories: missing,
+    status: recognized.length === 0 ? "not_returned_by_provider"
+      : missing.length || categories.some(item => item.type === "unspecified") ? "partial"
+      : "provider_details_available",
+    confirmation_note: "As informações refletem os dados retornados pelo provedor. Confirme franquia, dimensões, peso e cobranças finais diretamente com o vendedor antes de pagar."
   };
 }
 
