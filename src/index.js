@@ -369,6 +369,112 @@ function baggageSummary(selectedFlights, baggagePrices, bookingOptions = []) {
   };
 }
 
+
+async function duffelRequest(path, env, options = {}) {
+  if (!env.DUFFEL_API_TOKEN) return { unavailable: true };
+  try {
+    const response = await fetch(`https://api.duffel.com${path}`, {
+      ...options,
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        "Duffel-Version": "v2",
+        authorization: `Bearer ${env.DUFFEL_API_TOKEN}`,
+        ...(options.headers || {})
+      }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) return { error: data.errors?.[0]?.message || data.error || `Duffel respondeu HTTP ${response.status}.`, status: response.status };
+    return { data: data.data };
+  } catch {
+    return { error: "Não foi possível conectar à Duffel.", status: 502 };
+  }
+}
+
+function normalizeDuffelBaggage(offer) {
+  const slices = (offer.slices || []).map((slice, sliceIndex) => {
+    const segments = (slice.segments || []).map(segment => ({
+      segment_id: segment.id || null,
+      operating_carrier: segment.operating_carrier?.name || null,
+      flight_number: segment.operating_carrier_flight_number || null,
+      passengers: (segment.passengers || []).map(passenger => ({
+        passenger_id: passenger.passenger_id || null,
+        fare_brand: passenger.cabin_class_marketing_name || passenger.cabin_class || null,
+        baggage: (passenger.baggages || []).map(item => ({
+          type: item.type === "checked" ? "checked_bag" : item.type === "carry_on" ? "cabin_bag" : "unspecified",
+          quantity: Number.isInteger(item.quantity) ? item.quantity : null,
+          weight: item.weight || null,
+          source: "Duffel offer segment passenger baggage"
+        }))
+      }))
+    }));
+    return { slice_index: sliceIndex, origin: slice.origin?.iata_code || null, destination: slice.destination?.iata_code || null, segments };
+  });
+  const services = (offer.available_services || []).map(service => ({
+    id: service.id || null,
+    type: service.type || null,
+    name: service.metadata?.baggage?.type || service.name || service.type || "Serviço adicional",
+    amount: service.total_amount ?? service.amount ?? null,
+    currency: service.total_currency ?? service.currency ?? null,
+    quantity: service.quantity ?? null,
+    passenger_ids: service.passenger_ids || [],
+    segment_ids: service.segment_ids || [],
+    source: "Duffel available_services"
+  }));
+  return {
+    slices,
+    available_services: services,
+    baggage_status: slices.some(slice => slice.segments.some(segment => segment.passengers.some(passenger => passenger.baggage.length)))
+      ? "provider_details_available" : "not_returned_by_provider",
+    note: "A Duffel retorna franquias por passageiro/trecho quando a companhia as disponibiliza. Peso e dimensões permanecem não informados se a fonte não os fornecer. Serviços adicionais são opcionais e não estão incluídos no preço da oferta até serem selecionados."
+  };
+}
+
+async function duffelTestSearch(body, env) {
+  if (!env.DUFFEL_API_TOKEN) return { response: json({ ok: false, status: "provider_credentials_required", provider: "Duffel", message: "Cadastre DUFFEL_API_TOKEN como secret no Cloudflare Worker de teste." }, 503) };
+  if (!env.DUFFEL_API_TOKEN.startsWith("duffel_test_")) return { response: json({ ok: false, status: "test_token_required", message: "Este endpoint isolado aceita somente token Duffel de teste. A produção permanece protegida." }, 403) };
+  const validation = validateFlightSearch({ ...body, flexibility_days: 0 });
+  if (validation.error) return { response: json({ ok: false, error: validation.error }, validation.status) };
+  const q = validation.data;
+  const passengers = [
+    ...Array.from({ length: q.adults }, () => ({ type: "adult" })),
+    ...Array.from({ length: q.children }, () => ({ type: "child" }))
+  ];
+  const slices = [{ origin: q.origin, destination: q.destination, departure_date: q.departureDate }];
+  if (q.tripType === "round-trip") slices.push({ origin: q.destination, destination: q.origin, departure_date: q.returnDate });
+  const created = await duffelRequest("/air/offer_requests?return_offers=true", env, {
+    method: "POST",
+    body: JSON.stringify({ data: { slices, passengers, cabin_class: q.travelClass } })
+  });
+  if (created.unavailable) return { response: json({ ok: false, status: "provider_credentials_required" }, 503) };
+  if (created.error) return { response: json({ ok: false, status: "provider_error", provider: "Duffel", error: created.error }, created.status || 502) };
+  const offers = Array.isArray(created.data?.offers) ? created.data.offers : [];
+  const detailed = [];
+  for (const offer of offers.slice(0, 5)) {
+    const refreshed = await duffelRequest(`/air/offers/${encodeURIComponent(offer.id)}?return_available_services=true`, env, { method: "GET" });
+    const current = refreshed.data || offer;
+    detailed.push({
+      id: current.id,
+      owner: current.owner?.name || current.owner?.iata_code || null,
+      total_amount: current.total_amount ?? null,
+      total_currency: current.total_currency ?? null,
+      expires_at: current.expires_at || null,
+      live_mode: current.live_mode,
+      baggage: normalizeDuffelBaggage(current),
+      detail_status: refreshed.error ? "search_offer_only" : "refreshed_offer"
+    });
+  }
+  return { response: json({
+    ok: true,
+    provider: "Duffel",
+    environment: "test",
+    offer_request_id: created.data?.id || null,
+    count: detailed.length,
+    offers: detailed,
+    source_note: "Dados fornecidos pela Duffel e pelas companhias participantes. A consulta detalhada atualiza a oferta e pode revelar franquias não presentes na pesquisa inicial. Nenhuma franquia, peso, dimensão ou cobrança é presumida."
+  }) };
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
