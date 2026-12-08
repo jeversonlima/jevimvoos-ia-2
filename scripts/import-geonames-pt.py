@@ -105,7 +105,10 @@ def main():
 
     print("Lendo nomes alternativos pt do alternateNamesV2...")
     alt_zip = download_zip(GEONAMES_ALT)
-    alt_file = next(name for name in alt_zip.namelist() if name.endswith(".txt"))
+    alt_file = next((name for name in alt_zip.namelist() if name.rsplit("/", 1)[-1] == "alternateNamesV2.txt"), None)
+    if not alt_file:
+        raise RuntimeError(f"Arquivo alternateNamesV2.txt não encontrado no ZIP. Arquivos disponíveis: {alt_zip.namelist()[:20]}")
+    print(f"Arquivo de nomes alternativos selecionado: {alt_file}")
     aliases = defaultdict(set)
     total_alt_rows = 0
     portuguese_rows = 0
