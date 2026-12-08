@@ -21,6 +21,8 @@ jobs:
         run: npm test
       - name: Validate Worker syntax
         run: node --check src/index.js
+      - name: Validate production E2E runner syntax
+        run: node --check scripts/e2e-production.mjs
       - name: Validate package metadata
         run: node -e "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8'))"
       - name: Validate browser script syntax
