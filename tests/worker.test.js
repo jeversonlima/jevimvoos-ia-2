@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "../src/index.js";
+import worker, { normalizeDuffelBaggage } from "../src/index.js";
 
 test("health reports JevimVoos API 2.4.3", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/health"), {});
@@ -161,4 +161,49 @@ test("reads SerpApi top-level baggage_prices by together, outbound and return le
   assert.equal(checkedOut?.source_text, "1st checked bag: 99-187");
   assert.equal(personalBack?.quantity, 1);
   assert.equal(summary.information.some(text => text.includes("99-187")), true);
+});
+
+test("Duffel baggage normalizer preserves passenger and slice-level source data", () => {
+  const baggage = normalizeDuffelBaggage({
+    slices: [{
+      origin: { iata_code: "PMW" }, destination: { iata_code: "GRU" },
+      segments: [{
+        id: "seg_test",
+        operating_carrier: { name: "Test Airways" },
+        operating_carrier_flight_number: "TA123",
+        passengers: [{
+          passenger_id: "pas_test",
+          cabin_class_marketing_name: "Economy Basic",
+          baggages: [{ type: "checked", quantity: 1 }]
+        }]
+      }]
+    }],
+    available_services: [{
+      id: "ase_test", type: "baggage", name: "Extra checked bag",
+      total_amount: "45.00", total_currency: "BRL", quantity: 1,
+      passenger_ids: ["pas_test"], segment_ids: ["seg_test"]
+    }]
+  });
+  assert.equal(baggage.baggage_status, "provider_details_available");
+  assert.equal(baggage.slices[0].origin, "PMW");
+  assert.equal(baggage.slices[0].segments[0].passengers[0].baggage[0].type, "checked_bag");
+  assert.equal(baggage.slices[0].segments[0].passengers[0].baggage[0].quantity, 1);
+  assert.equal(baggage.available_services[0].amount, "45.00");
+  assert.equal(baggage.available_services[0].currency, "BRL");
+});
+
+test("Duffel test endpoint requires a test token and never accepts live credentials", async () => {
+  const body = {
+    origin: "PMW", destination: "GRU", departure_date: "2027-07-12",
+    trip_type: "one-way", adults: 1, children: 0, travel_class: "economy",
+    flexibility_days: 0
+  };
+  const missing = await worker.fetch(new Request("https://example.test/api/duffel/test-search", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
+  }), {});
+  assert.equal(missing.status, 503);
+  const live = await worker.fetch(new Request("https://example.test/api/duffel/test-search", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
+  }), { DUFFEL_API_TOKEN: "duffel_live_do_not_use" });
+  assert.equal(live.status, 403);
 });
