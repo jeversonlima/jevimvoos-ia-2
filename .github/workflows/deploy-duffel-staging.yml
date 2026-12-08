@@ -1,0 +1,50 @@
+name: Deploy JevimVoos Duffel Staging
+
+on:
+  push:
+    branches:
+      - feature/duffel-baggage-test-integration
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jevimvoos-duffel-staging
+  cancel-in-progress: false
+
+jobs:
+  validate-and-deploy-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Validate Worker syntax
+        run: node --check src/index.js
+
+      - name: Deploy only to staging Worker
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --name jevimvoos-ia-2-staging
+
+      - name: Verify staging health endpoint
+        run: |
+          set -e
+          URL="https://jevimvoos-ia-2-staging.${{ secrets.CLOUDFLARE_WORKERS_SUBDOMAIN }}.workers.dev/api/health"
+          echo "Checking staging Worker health"
+          curl --fail --silent --show-error "$URL"
