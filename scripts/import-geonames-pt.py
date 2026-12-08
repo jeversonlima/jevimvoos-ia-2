@@ -107,15 +107,34 @@ def main():
     alt_zip = download_zip(GEONAMES_ALT)
     alt_file = next(name for name in alt_zip.namelist() if name.endswith(".txt"))
     aliases = defaultdict(set)
+    total_alt_rows = 0
+    portuguese_rows = 0
+    relevant_portuguese_rows = 0
+    language_counts = defaultdict(int)
     with alt_zip.open(alt_file) as raw:
         text = io.TextIOWrapper(raw, encoding="utf-8")
         for row in csv.reader(text, delimiter="\t"):
-            if len(row) < 4 or row[1] not in relevant_ids or row[2].lower() not in ("pt", "pt-br"):
+            if len(row) < 4:
                 continue
+            total_alt_rows += 1
+            geoname_id = row[1].strip()
+            language = row[2].strip().lower()
+            if language:
+                language_counts[language] += 1
+            if language not in ("pt", "pt-br", "pt_br", "por"):
+                continue
+            portuguese_rows += 1
+            if geoname_id not in relevant_ids:
+                continue
+            relevant_portuguese_rows += 1
             alias = row[3].strip()
             if alias and len(alias) <= 200:
-                preferred = len(row) > 4 and row[4] == "1"
-                aliases[row[1]].add((alias, preferred))
+                preferred = len(row) > 4 and row[4].strip() == "1"
+                aliases[geoname_id].add((alias, preferred))
+    print(f"Linhas alternateNamesV2 analisadas: {total_alt_rows}")
+    print(f"Linhas identificadas como português: {portuguese_rows}")
+    print(f"Nomes em português ligados às localidades dos aeroportos: {relevant_portuguese_rows}")
+    print(f"Códigos de idioma encontrados (amostra): {dict(sorted(language_counts.items(), key=lambda item: -item[1])[:15])}")
 
     records, covered_airports = [], set()
     airport_by_id = {airport["id"]: airport for airport in airports}
