@@ -67,7 +67,7 @@ O GitHub Actions executa os testes automatizados e verificações de sintaxe em 
 ## Implantação
 
 Cloudflare Workers Builds deve publicar com `npx wrangler deploy` na raiz do repositório. Depois do deploy, valide:
-1. `/api/health` — versão 2.4.0.
+1. `/api/health` — versão 2.4.1.
 2. `/api/db-check` — Supabase conectado.
 3. `/api/airports?q=Palmas` — autocomplete com PMW.
 4. Uma pesquisa de ida e volta e outra somente ida, usando datas futuras.
