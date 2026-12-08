@@ -1,0 +1,28 @@
+name: Production end-to-end validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      origin:
+        description: Origin IATA code
+        required: true
+        default: PMW
+      destination:
+        description: Destination IATA code
+        required: true
+        default: GRU
+
+jobs:
+  production-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run live production integration tests
+        env:
+          E2E_ORIGIN: ${{ inputs.origin }}
+          E2E_DESTINATION: ${{ inputs.destination }}
+        run: node scripts/e2e-production.mjs
