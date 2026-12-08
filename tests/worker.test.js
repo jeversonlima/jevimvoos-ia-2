@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
-test("health reports JevimVoos API 2.4.1", async () => {
+test("health reports JevimVoos API 2.4.2", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/health"), {});
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
-  assert.equal(body.version, "2.4.1");
+  assert.equal(body.version, "2.4.2");
 });
 
 test("rejects impossible calendar dates", async () => {
@@ -65,7 +65,7 @@ test("accepts Portuguese airport search terms", async () => {
   assert.equal(body.error, "Supabase não configurado.");
 });
 
-import { combineRoundTrip, normalizeBookingOption, baggageSummary } from "../src/index.js";
+import { combineRoundTrip, normalizeBookingOption, baggageSummary, normalizeBaggageItems } from "../src/index.js";
 
 test("round-trip fare is explicitly the provider's complete itinerary price", () => {
   const outbound = { price: 300, flights: [{ airline: "LATAM", duration: 100 }] };
@@ -115,4 +115,32 @@ test("missing separate-ticket fare is not converted to zero or summed", () => {
   }, "BRL", "round-trip");
   assert.equal(options[0].combined_total_price, null);
   assert.equal(options[1].price, null);
+});
+
+test("baggage parser extracts category, quantity, weight, price and leg", () => {
+  const summary = baggageSummary([], null, [{
+    departing: {
+      extensions: ["1 carry-on bag up to 10 kg included", "1 personal item included"],
+      baggage_prices: [{ description: "1 checked bag", price: "R$ 120,00", weight: "23 kg" }]
+    },
+    returning: { extensions: ["checked baggage not included"] }
+  }]);
+  const cabin = summary.categories.find(item => item.type === "cabin_bag");
+  const checked = summary.categories.find(item => item.type === "checked_bag" && item.leg === "ida");
+  const returnChecked = summary.categories.find(item => item.type === "checked_bag" && item.leg === "volta");
+  assert.equal(cabin.quantity, 1);
+  assert.equal(cabin.weight_kg, 10);
+  assert.equal(cabin.included, true);
+  assert.equal(checked.weight_kg, 23);
+  assert.equal(checked.price_text, "R$ 120,00");
+  assert.equal(checked.leg, "ida");
+  assert.equal(returnChecked.included, false);
+  assert.equal(summary.status, "partial");
+});
+
+test("baggage inclusion is not inferred from a missing provider rule", () => {
+  const items = normalizeBaggageItems(["1 checked bag"]);
+  assert.equal(items[0].included, null);
+  assert.equal(items[0].weight_kg, null);
+  assert.equal(items[0].price_text, null);
 });
