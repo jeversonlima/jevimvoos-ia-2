@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
-test("health reports JevimVoos API 2.4.2", async () => {
+test("health reports JevimVoos API 2.4.3", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/health"), {});
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
-  assert.equal(body.version, "2.4.2");
+  assert.equal(body.version, "2.4.3");
 });
 
 test("rejects impossible calendar dates", async () => {
