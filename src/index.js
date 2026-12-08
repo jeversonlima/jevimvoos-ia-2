@@ -27,7 +27,12 @@ async function supabaseFetch(config, path) {
   });
 }
 
-const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z"));
+const isDate = value => {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value || "")) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+};
 const isIata = value => /^[A-Z]{3}$/.test(value || "");
 
 function validateFlightSearch(body) {
@@ -254,7 +259,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "GET" && path === "/" && env.ASSETS) return env.ASSETS.fetch(request);
-    if (request.method === "GET" && path === "/api/health") return json({ ok: true, service: "jevimvoos-ia-2", version: "2.3.0", status: "online", timestamp: new Date().toISOString() });
+    if (request.method === "GET" && path === "/api/health") return json({ ok: true, service: "jevimvoos-ia-2", version: "2.4.0", status: "online", timestamp: new Date().toISOString() });
     if (request.method === "GET" && path === "/api/db-check") {
       const config = supabaseConfig(env);
       if (!config) return json({ ok: false, service: "supabase", status: "not_configured", message: "Verifique SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY nas configurações do Worker." }, 503);
@@ -367,6 +372,14 @@ export default {
       if (!env.SERPAPI_API_KEY) return json({ ok: false, status: "provider_credentials_required", provider: "SerpApi Google Flights", message: "Cadastre SERPAPI_API_KEY como secret no Cloudflare Worker." }, 503);
       const q = validation.data;
       const offsets = q.flexibilityDays === 0 ? [0] : Array.from({ length: q.flexibilityDays * 2 + 1 }, (_, index) => index - q.flexibilityDays);
+      // Avoid presenting dates in the past when the requested window crosses today.
+      const today = new Date().toISOString().slice(0, 10);
+      const validOffsets = offsets.filter(offset => {
+        const date = new Date(q.departureDate + "T00:00:00Z");
+        date.setUTCDate(date.getUTCDate() + offset);
+        return date.toISOString().slice(0, 10) >= today;
+      });
+      if (!validOffsets.length) return json({ ok: false, error: "Todas as datas dentro da flexibilidade estão no passado." }, 400);
       const addDays = (date, days) => {
         const value = new Date(date + "T00:00:00Z");
         value.setUTCDate(value.getUTCDate() + days);
@@ -377,7 +390,7 @@ export default {
       let providerRequests = 0;
       let returnSelectionIncomplete = false;
       let firstRaw = null;
-      for (const offset of offsets) {
+      for (const offset of validOffsets) {
         const searchedDeparture = addDays(q.departureDate, offset);
         const searchedReturn = q.tripType === "round-trip" ? addDays(q.returnDate, offset) : null;
         const params = {
@@ -432,9 +445,9 @@ export default {
       }
       const primaryRaw = firstRaw || {};
       return json({
-        ok: true, provider: "SerpApi / Google Flights", live_search: true, version: "2.3.0",
+        ok: true, provider: "SerpApi / Google Flights", live_search: true, version: "2.4.0",
         searched_at: new Date().toISOString(), search: q, count: results.length, results,
-        flexibility: { requested_days: q.flexibilityDays, offsets_searched: offsets, date_searches: dateSearches, provider_requests: providerRequests, note: "Na ida e volta, a data de retorno é deslocada pelo mesmo número de dias para preservar a duração planejada da viagem." },
+        flexibility: { requested_days: q.flexibilityDays, offsets_requested: offsets, offsets_searched: validOffsets, date_searches: dateSearches, provider_requests: providerRequests, note: "Na ida e volta, a data de retorno é deslocada pelo mesmo número de dias para preservar a duração planejada da viagem." },
         return_selection: q.tripType === "round-trip" ? { completed: !returnSelectionIncomplete && results.length > 0, provider_requests: Math.max(0, providerRequests - dateSearches.length), dates_with_results: dateSearches.filter(item => item.status === "results").length } : null,
         price_insights: primaryRaw.price_insights || null,
         provider_search_url: primaryRaw.search_metadata?.google_flights_url || null,
