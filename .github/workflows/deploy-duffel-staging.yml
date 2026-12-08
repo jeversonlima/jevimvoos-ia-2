@@ -42,6 +42,24 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy --name jevimvoos-ia-2-staging
 
+      - name: Verify Duffel secret binding on staging Worker
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx wrangler secret list --name jevimvoos-ia-2-staging > /tmp/staging-secrets.json
+          node -e '
+            const fs = require("fs");
+            const secrets = JSON.parse(fs.readFileSync("/tmp/staging-secrets.json", "utf8"));
+            const found = Array.isArray(secrets) && secrets.some(item => item.name === "DUFFEL_API_TOKEN");
+            console.log(found
+              ? "DUFFEL_API_TOKEN está vinculado ao Worker de staging (valor não exibido)."
+              : "DUFFEL_API_TOKEN NÃO está vinculado ao Worker de staging.");
+            if (!found) process.exit(1);
+          '
+
       - name: Smoke test Duffel test API using Worker secret
         shell: bash
         run: |
