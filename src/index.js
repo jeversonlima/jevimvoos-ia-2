@@ -533,3 +533,5 @@ export default {
     return json({ ok: false, error: "Rota não encontrada.", available_routes: ["GET /api/health", "GET /api/db-check", "GET /api/airports?q=palmas", "POST /api/flights/search", "POST /api/flights/booking-options", "GET /api/hotels/search"] }, 404);
   }
 };
+
+export { combineRoundTrip, normalizeBookingOption, baggageSummary };
