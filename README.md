@@ -1,8 +1,10 @@
-# JevimVoos IA 2.4.2
+# JevimVoos IA 2.4.3
 
 Aplicação de pesquisa de aeroportos e passagens aéreas, com interface em português brasileiro servida pelo Cloudflare Workers, catálogo no Supabase e integração com SerpApi / Google Flights.
 
-## Melhorias 2.4.2
+## Melhorias 2.4.3
+
+- Interpreta `baggage_prices` do SerpApi nos níveis `together`, `departing` e `returning`, mantendo a política vinculada ao itinerário/trecho correto. Não presume moeda, peso ou inclusão quando a fonte não informa esses dados.
 
 - Preço de ida e volta é rotulado como total do itinerário somente quando o provedor retorna esse valor; ausência de preço permanece como não informado.
 - Opções com bilhetes separados exibem preço por trecho e soma indicativa somente quando ambos os valores e moedas são comparáveis; a soma não é apresentada como tarifa única nem como checkout combinado.
