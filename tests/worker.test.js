@@ -145,3 +145,20 @@ test("baggage inclusion is not inferred from a missing provider rule", () => {
   assert.equal(items[0].weight_kg, null);
   assert.equal(items[0].price_text, null);
 });
+
+test("reads SerpApi top-level baggage_prices by together, outbound and return legs", () => {
+  const summary = baggageSummary([], {
+    together: ["1 free carry-on", "1st checked bag: 99-187"],
+    departing: ["1 free carry-on", "1st checked bag: 99-187"],
+    returning: ["1 personal item"]
+  }, []);
+  const cabinOut = summary.categories.find(item => item.type === "cabin_bag" && item.leg === "ida");
+  const checkedOut = summary.categories.find(item => item.type === "checked_bag" && item.leg === "ida");
+  const personalBack = summary.categories.find(item => item.type === "personal_item" && item.leg === "volta");
+  assert.equal(cabinOut?.quantity, 1);
+  assert.equal(cabinOut?.included, true);
+  assert.equal(checkedOut?.included, null);
+  assert.equal(checkedOut?.source_text, "1st checked bag: 99-187");
+  assert.equal(personalBack?.quantity, 1);
+  assert.equal(summary.information.some(text => text.includes("99-187")), true);
+});
