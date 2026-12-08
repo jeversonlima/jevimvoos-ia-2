@@ -106,3 +106,13 @@ test("baggage summary includes details from booking option extensions and baggag
   assert.ok(summary.categories.some(item => item.type === "cabin_bag"));
   assert.ok(summary.categories.some(item => item.type === "checked_bag"));
 });
+
+test("missing separate-ticket fare is not converted to zero or summed", () => {
+  const options = normalizeBookingOption({
+    separate_tickets: true,
+    departing: { price: 250, book_with: "Seller A" },
+    returning: { price: null, book_with: "Seller B" }
+  }, "BRL", "round-trip");
+  assert.equal(options[0].combined_total_price, null);
+  assert.equal(options[1].price, null);
+});
