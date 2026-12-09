@@ -431,3 +431,50 @@ test("Duffel test comparator sends each supported cabin class without leaving te
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Duffel comparator preserves provider currency codes without converting values", async () => {
+  const originalFetch = globalThis.fetch;
+  const currencies = ["USD", "EUR", "BRL"];
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes("/air/offer_requests")) {
+      const request = JSON.parse(options.body);
+      const currency = request.data.slices[0].departure_date === "2027-07-12" ? "USD"
+        : request.data.slices[0].departure_date === "2027-07-13" ? "EUR" : "BRL";
+      return new Response(JSON.stringify({ data: { id: "orq_currency", offers: [{
+        id: `off_${currency}`, owner: { name: "Test Airways" },
+        total_amount: "123.45", total_currency: currency, slices: []
+      }] } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (String(url).includes("/air/offers/")) {
+      const id = String(url).split("/").pop().split("?")[0];
+      const currency = id.replace("off_", "");
+      return new Response(JSON.stringify({ data: {
+        id, owner: { name: "Test Airways" }, total_amount: "123.45",
+        total_currency: currency, slices: [], available_services: []
+      } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    throw new Error("Unexpected Duffel request");
+  };
+  try {
+    const observed = [];
+    for (const [index, currency] of currencies.entries()) {
+      const date = `2027-07-${12 + index}`;
+      const response = await worker.fetch(new Request("https://example.test/api/flights/compare-test", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          origin: "PMW", destination: "GRU", departure_date: date,
+          trip_type: "one-way", adults: 1, children: 0,
+          travel_class: "economy", flexibility_days: 0
+        })
+      }), { DUFFEL_API_TOKEN: "duffel_test_mock_token" });
+      const body = await response.json();
+      assert.equal(response.status, 200);
+      observed.push(body.results[0].currency);
+      assert.equal(body.results[0].price, 123.45);
+    }
+    assert.deepEqual(observed, currencies);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
