@@ -780,24 +780,25 @@ export default {
         message: "Não foi possível confirmar a franquia mensal. A pesquisa foi interrompida para evitar consumo não controlado."
       }, 503);
       const requestedOffsets = q.flexibilityDays === 0 ? [0] : Array.from({ length: q.flexibilityDays * 2 + 1 }, (_, index) => index - q.flexibilityDays);
-      const callsPerDate = q.tripType === "round-trip" ? 2 : 1;
-      const availableDates = account.data.searches_left === null ? requestedOffsets.length
-        : Math.floor(account.data.searches_left / callsPerDate);
-      if (availableDates < 1) return json({
-        ok: false, status: "monthly_quota_exhausted", provider: "SerpApi",
-        quota: account.data, message: "A franquia mensal de pesquisas da SerpApi acabou ou não comporta esta consulta."
-      }, 429);
-      // Search the requested date first, then the nearest flexible dates. This keeps
-      // the request within the remaining account quota instead of overrunning it.
-      const prioritizedOffsets = [...requestedOffsets].sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
-      const offsets = prioritizedOffsets.slice(0, availableDates).sort((a, b) => a - b);
-      // Avoid presenting dates in the past when the requested window crosses today.
+      // Remove past dates before applying the quota ceiling, so a near-term request
+      // still uses available future dates instead of wasting its search allowance.
       const today = new Date().toISOString().slice(0, 10);
-      const validOffsets = offsets.filter(offset => {
+      const futureOffsets = requestedOffsets.filter(offset => {
         const date = new Date(q.departureDate + "T00:00:00Z");
         date.setUTCDate(date.getUTCDate() + offset);
         return date.toISOString().slice(0, 10) >= today;
       });
+      const callsPerDate = q.tripType === "round-trip" ? 2 : 1;
+      const availableDates = account.data.searches_left === null ? futureOffsets.length
+        : Math.floor(account.data.searches_left / callsPerDate);
+      if (availableDates < 1) return json({
+        ok: false, status: "monthly_quota_exhausted", provider: "SerpApi",
+        quota: account.data, message: "A franquia mensal da SerpApi acabou ou não comporta esta consulta."
+      }, 429);
+      // Search the requested date first, then the nearest future flexible dates.
+      const prioritizedOffsets = [...futureOffsets].sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
+      const offsets = prioritizedOffsets.slice(0, availableDates).sort((a, b) => a - b);
+      const validOffsets = offsets;
       if (!validOffsets.length) return json({ ok: false, error: "Todas as datas dentro da flexibilidade estão no passado." }, 400);
       const addDays = (date, days) => {
         const value = new Date(date + "T00:00:00Z");
