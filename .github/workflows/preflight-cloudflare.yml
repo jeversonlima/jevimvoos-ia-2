@@ -1,0 +1,96 @@
+name: Production preflight (no deployment)
+
+on:
+  push:
+    branches:
+      - serpapi-migration-validation
+
+permissions:
+  contents: read
+
+jobs:
+  production-preflight:
+    name: Verify Cloudflare secrets and live services
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Verify Cloudflare credentials are configured
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+
+      - name: Verify SerpApi secret is bound to production Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx wrangler secret list --name jevimvoos-ia-2 > /tmp/worker-secrets.json
+          node --input-type=commonjs -e '
+            const fs = require("fs");
+            const items = JSON.parse(fs.readFileSync("/tmp/worker-secrets.json", "utf8"));
+            const names = Array.isArray(items) ? items.map(item => item.name) : [];
+            if (!names.includes("SERPAPI_API_KEY")) {
+              console.error("SERPAPI_API_KEY não está configurado no Worker de produção.");
+              process.exit(1);
+            }
+            console.log("SERPAPI_API_KEY presente no Worker; valor mantido oculto.");
+          '
+
+      - name: Check deployed Worker version
+        run: |
+          set -euo pipefail
+          curl --retry 3 --retry-delay 3 --fail --silent --show-error \
+            https://jevimvoos-ia-2.jeverson-lima.workers.dev/api/health -o /tmp/health.json
+          node --input-type=commonjs -e '
+            const health = require("/tmp/health.json");
+            if (!health.ok || health.version !== "2.4.4") {
+              console.error("Worker de produção não está na versão 2.4.4.");
+              process.exit(1);
+            }
+            console.log("Worker online na versão " + health.version + ".");
+          '
+
+      - name: Check SerpApi quota endpoint
+        run: |
+          set -euo pipefail
+          curl --retry 3 --retry-delay 3 --fail --silent --show-error \
+            https://jevimvoos-ia-2.jeverson-lima.workers.dev/api/provider/usage -o /tmp/quota.json
+          node --input-type=commonjs -e '
+            const result = require("/tmp/quota.json");
+            if (!result.ok || result.provider !== "SerpApi" || !result.quota) {
+              console.error("A consulta de saldo SerpApi não foi validada.");
+              process.exit(1);
+            }
+            console.log("SerpApi conectada; saldo mensal consultado sem exibir credenciais.");
+            console.log("Pesquisas restantes: " + (result.quota.searches_left ?? "não informado"));
+          '
+
+      - name: Check Supabase connectivity and airport autocomplete
+        run: |
+          set -euo pipefail
+          BASE=https://jevimvoos-ia-2.jeverson-lima.workers.dev
+          curl --retry 3 --retry-delay 3 --fail --silent --show-error "$BASE/api/db-check" -o /tmp/db.json
+          curl --retry 3 --retry-delay 3 --fail --silent --show-error "$BASE/api/airports?q=Palmas" -o /tmp/airports.json
+          node --input-type=commonjs -e '
+            const db = require("/tmp/db.json");
+            const airports = require("/tmp/airports.json");
+            if (!db.ok) { console.error("Supabase não confirmou conectividade."); process.exit(1); }
+            if (!airports.ok || !airports.data?.some(item => item.iata_code === "PMW")) {
+              console.error("Autocomplete não retornou PMW para Palmas.");
+              process.exit(1);
+            }
+            console.log("Supabase conectado; autocomplete de Palmas/PMW validado.");
+          '
