@@ -460,6 +460,7 @@ async function duffelTestSearch(body, env) {
       total_currency: current.total_currency ?? null,
       expires_at: current.expires_at || null,
       live_mode: current.live_mode,
+      slices: current.slices || [],
       baggage: normalizeDuffelBaggage(current),
       detail_status: refreshed.error ? "search_offer_only" : "refreshed_offer"
     });
