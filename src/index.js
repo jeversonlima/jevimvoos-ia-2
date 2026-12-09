@@ -901,6 +901,17 @@ export default {
         travel_class: ({ economy: "1", premium_economy: "2", business: "3", first: "4" })[context.travelClass] || "1"
       };
       if (tripType === "round-trip") bookingParams.return_date = returnDate;
+      // Booking-option lookups also consume SerpApi searches. Check the free monthly quota
+      // before making this additional provider request; fail closed if the balance is unknown.
+      const account = await serpApiAccountRequest(env);
+      if (account.error || account.unavailable || account.data.searches_left === null) return json({
+        ok: false, status: "provider_quota_check_unavailable", provider: "SerpApi",
+        message: "Não foi possível confirmar a franquia mensal. A consulta de compra foi interrompida para evitar consumo não controlado."
+      }, 503);
+      if (account.data.searches_left < 1) return json({
+        ok: false, status: "monthly_quota_exhausted", provider: "SerpApi", quota: account.data,
+        message: "A franquia mensal da SerpApi acabou. A consulta de opções de compra não foi executada."
+      }, 429);
       const result = await serpApiRequest(bookingParams, env);
       if (result.error) return json({ ok: false, status: "provider_error", error: result.error }, 502);
       const raw = result.data;
