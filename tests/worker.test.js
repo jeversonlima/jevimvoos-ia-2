@@ -519,7 +519,7 @@ test("Duffel live comparator requires live token and returns only live-mode comm
     assert.equal(result.results[0].price, 456.78);
     assert.equal(result.results[0].currency, "BRL");
     assert.equal(result.results[0].booking_available, false);
-    assert.match(result.results[0].booking_note, /checkout ainda não estão integrados/i);
+    assert.match(result.results[0].booking_note, /reserva e o link de compra ainda não estão integrados/i);
   } finally {
     globalThis.fetch = originalFetch;
   }
