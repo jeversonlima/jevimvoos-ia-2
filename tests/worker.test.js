@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker, { normalizeDuffelBaggage } from "../src/index.js";
 
-test("health reports JevimVoos API 2.4.3", async () => {
+test("health reports JevimVoos API 2.4.4", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/health"), {});
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
-  assert.equal(body.version, "2.4.3");
+  assert.equal(body.version, "2.4.4");
 });
 
 test("rejects impossible calendar dates", async () => {
@@ -523,4 +523,29 @@ test("Duffel live comparator requires live token and returns only live-mode comm
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test("SerpApi quota endpoint requires provider credentials without exposing secrets", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/provider/usage"), {});
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.status, "provider_credentials_required");
+  assert.equal(body.provider, "SerpApi");
+  assert.equal(JSON.stringify(body).includes("api_key"), false);
+});
+
+test("main flight search requires SerpApi credentials", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/flights/search", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      origin: "PMW", destination: "GRU", trip_type: "one-way",
+      departure_date: "2027-07-12", adults: 1, children: 0,
+      travel_class: "economy", flexibility_days: 0, stops: "any"
+    })
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.status, "provider_credentials_required");
 });

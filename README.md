@@ -1,6 +1,12 @@
-# JevimVoos IA 2.4.3
+# JevimVoos IA 2.4.4
 
 Aplicação de pesquisa de aeroportos e passagens aéreas, com interface em português brasileiro servida pelo Cloudflare Workers, catálogo no Supabase e integração com SerpApi / Google Flights.
+
+## Melhorias 2.4.4
+
+- SerpApi / Google Flights consolidado como provedor principal de pesquisa; Duffel removido dos gates de publicação.
+- Consulta gratuita de saldo da conta SerpApi e limitação automática das datas pesquisadas à franquia mensal restante.
+- Cache padrão da SerpApi mantido habilitado (`no_cache=false`); resultados em cache não consomem créditos conforme documentação do provedor.
 
 ## Melhorias 2.4.3
 
@@ -31,10 +37,10 @@ O workflow `.github/workflows/deploy-cloudflare.yml` executa os testes e publica
 ## API
 
 - `GET /api/health` — versão e estado do Worker.
+- `GET /api/provider/usage` — saldo mensal SerpApi; a consulta Account API é gratuita e não consome pesquisas.
 - `GET /api/db-check` — conectividade com Supabase.
 - `GET /api/airports?q=...` — autocomplete.
 - `POST /api/flights/search` — pesquisa principal atual (SerpApi / Google Flights).
-- `POST /api/flights/compare-test` — comparador Duffel isolado, exclusivo para token `duffel_test_`; aceita ida/volta, adultos/crianças conforme validação da API e classes econômica, premium economy, executiva e primeira. Não oferece compra ou reserva.
 - `POST /api/flights/booking-options` — opções de compra.
 - `GET /api/hotels/search` — retorna 501 até que um fornecedor real de hotéis seja configurado.
 
@@ -42,7 +48,7 @@ O workflow `.github/workflows/deploy-cloudflare.yml` executa os testes e publica
 
 Configure `SERPAPI_API_KEY` como Secret no Cloudflare Worker. A chave não deve ser incluída no HTML, no GitHub ou em respostas públicas.
 
-A pesquisa com flexibilidade pode fazer até 7 buscas de data de ida e, em ida e volta, uma consulta adicional de retorno por data que tenha opção selecionável. O número de chamadas depende dos resultados e pode consumir rapidamente a franquia mensal. A interface deve sempre informar que preço, disponibilidade, taxas e bagagem precisam ser confirmados no vendedor.
+O plano gratuito informado pela SerpApi oferece 250 pesquisas mensais e limite de 50 por hora. O Worker consulta a Account API (gratuita, sem consumir créditos) antes da pesquisa e reduz automaticamente o número de datas ao saldo disponível. Uma pesquisa de ida e volta pode consumir até duas consultas por data selecionada; a flexibilidade solicitada pode ser reduzida quando o saldo não comportar todas as datas. O cache padrão de uma hora permanece habilitado; consultas servidas do cache não contam como pesquisa. Consulte o saldo em `GET /api/provider/usage`. A franquia de 250 é do plano SerpApi, não uma cota garantida por usuário do JevimVoos.
 
 ## Supabase
 
@@ -81,7 +87,7 @@ O GitHub Actions executa os testes automatizados e verificações de sintaxe em 
 ## Validação após implantação
 
 Depois do deploy, valide:
-1. `/api/health` — versão 2.4.1.
+1. `/api/health` — versão 2.4.4.
 2. `/api/db-check` — Supabase conectado.
 3. `/api/airports?q=Palmas` — autocomplete com PMW.
 4. Uma pesquisa de ida e volta e outra somente ida, usando datas futuras.
@@ -93,13 +99,13 @@ Depois do deploy, valide:
 - Proteção de tráfego e CORS de produção: configurar os domínios públicos definitivos e política de rate limiting na camada Cloudflare antes de abrir o serviço ao público.
 
 
-## Duffel — homologação isolada
+## Integração Duffel legada — não utilizada na pesquisa principal
 
-A integração Duffel permanece isolada na branch `feature/duffel-baggage-test-integration` e no Worker `jevimvoos-ia-2-staging`. O endpoint `POST /api/flights/compare-test` usa o mesmo motor `scoreFlights` do comparador principal, mas exige token `duffel_test_`, marca a resposta como `environment: test` / `test_mode: true` e desabilita compra/reserva. Não mescla tarifas de teste no endpoint público de pesquisa.
+A integração Duffel foi substituída pelo SerpApi no fluxo principal. Código de homologação antigo pode permanecer no histórico do repositório, mas não é necessário para pesquisa nem publicação de produção. O endpoint `POST /api/flights/compare-test` usa o mesmo motor `scoreFlights` do comparador principal, mas exige token `duffel_test_`, marca a resposta como `environment: test` / `test_mode: true` e desabilita compra/reserva. Não mescla tarifas de teste no endpoint público de pesquisa.
 
 A normalização preserva trechos, passageiros, classe, bagagem por passageiro e segmento, além de identificar ida e volta. Peso, dimensões, inclusão e serviços adicionais só são exibidos quando retornados pela Duffel. Serviços opcionais não são somados ao preço base sem seleção.
 
-A promoção da Duffel para o endpoint principal exige homologação de ida e volta, múltiplos passageiros, quatro classes, consistência de bagagem por passageiro/trecho e revisão de preços/moedas. Até lá, não mesclar na `main` nem publicar no Worker principal.
+Não configurar nem exigir credenciais Duffel para publicar o Worker principal.
 
 
 ### Limites conhecidos e critérios de publicação

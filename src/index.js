@@ -58,6 +58,26 @@ function validateFlightSearch(body) {
   return { data: { origin, destination, departureDate, returnDate, tripType, adults, children, travelClass, flexibilityDays, travelClassCode: classMap[travelClass], stopsCode: stopsMap[stops] } };
 }
 
+async function serpApiAccountRequest(env) {
+  if (!env.SERPAPI_API_KEY) return { unavailable: true };
+  try {
+    const url = new URL("https://serpapi.com/account.json");
+    url.searchParams.set("api_key", env.SERPAPI_API_KEY);
+    const response = await fetch(url.toString(), { headers: { accept: "application/json" } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.error) return { error: String(data.error || `SerpApi Account API respondeu HTTP ${response.status}.`).slice(0, 250), status: response.status || 502 };
+    const remaining = Number(data.plan_searches_left ?? data.total_searches_left);
+    return { data: {
+      plan_name: data.plan_name || null,
+      searches_per_month: Number.isFinite(Number(data.searches_per_month)) ? Number(data.searches_per_month) : null,
+      searches_left: Number.isFinite(remaining) ? remaining : null,
+      this_month_usage: Number.isFinite(Number(data.this_month_usage)) ? Number(data.this_month_usage) : null,
+      renewal_date: data.plan_renewal_date || null,
+      hourly_limit: Number.isFinite(Number(data.account_rate_limit_per_hour)) ? Number(data.account_rate_limit_per_hour) : null
+    }};
+  } catch { return { error: "Não foi possível consultar a franquia da SerpApi.", status: 502 }; }
+}
+
 async function serpApiRequest(params, env) {
   if (!env.SERPAPI_API_KEY) return { unavailable: true };
   const url = new URL("https://serpapi.com/search.json");
@@ -616,7 +636,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "GET" && path === "/" && env.ASSETS) return env.ASSETS.fetch(request);
-    if (request.method === "GET" && path === "/api/health") return json({ ok: true, service: "jevimvoos-ia-2", version: "2.4.3", status: "online", timestamp: new Date().toISOString() });
+    if (request.method === "GET" && path === "/api/health") return json({ ok: true, service: "jevimvoos-ia-2", version: "2.4.4", status: "online", timestamp: new Date().toISOString() });
     if (request.method === "POST" && path === "/api/duffel/test-search") {
       let body;
       try { body = await request.json(); } catch { return json({ ok: false, error: "Corpo JSON inválido." }, 400); }
@@ -739,6 +759,12 @@ export default {
         return json({ ok: true, count: airports.length, data: airports.slice(0, 20), localization: { source: "GeoNames", language: "pt", original_fields_preserved: true } }, 200, { "cache-control": "public, max-age=60, s-maxage=300" });
       } catch { return json({ ok: false, error: "Não foi possível consultar o catálogo de aeroportos." }, 502); }
     }
+    if (request.method === "GET" && path === "/api/provider/usage") {
+      const account = await serpApiAccountRequest(env);
+      if (account.unavailable) return json({ ok: false, status: "provider_credentials_required", provider: "SerpApi" }, 503);
+      if (account.error) return json({ ok: false, status: "provider_error", provider: "SerpApi", error: account.error }, account.status || 502);
+      return json({ ok: true, provider: "SerpApi", quota: account.data, note: "Consulta gratuita de saldo da conta; não consome pesquisas mensais." });
+    }
     if (request.method === "POST" && path === "/api/flights/search") {
       let body;
       try { body = await request.json(); } catch { return json({ ok: false, error: "Corpo JSON inválido." }, 400); }
@@ -746,14 +772,33 @@ export default {
       if (validation.error) return json({ ok: false, error: validation.error }, validation.status);
       if (!env.SERPAPI_API_KEY) return json({ ok: false, status: "provider_credentials_required", provider: "SerpApi Google Flights", message: "Cadastre SERPAPI_API_KEY como secret no Cloudflare Worker." }, 503);
       const q = validation.data;
-      const offsets = q.flexibilityDays === 0 ? [0] : Array.from({ length: q.flexibilityDays * 2 + 1 }, (_, index) => index - q.flexibilityDays);
-      // Avoid presenting dates in the past when the requested window crosses today.
+      // The SerpApi Account API is free and does not consume search credits.
+      // Preflight the monthly quota before starting a potentially multi-call search.
+      const account = await serpApiAccountRequest(env);
+      if (account.error || account.unavailable) return json({
+        ok: false, status: "provider_quota_check_unavailable", provider: "SerpApi",
+        message: "Não foi possível confirmar a franquia mensal. A pesquisa foi interrompida para evitar consumo não controlado."
+      }, 503);
+      const requestedOffsets = q.flexibilityDays === 0 ? [0] : Array.from({ length: q.flexibilityDays * 2 + 1 }, (_, index) => index - q.flexibilityDays);
+      // Remove past dates before applying the quota ceiling, so a near-term request
+      // still uses available future dates instead of wasting its search allowance.
       const today = new Date().toISOString().slice(0, 10);
-      const validOffsets = offsets.filter(offset => {
+      const futureOffsets = requestedOffsets.filter(offset => {
         const date = new Date(q.departureDate + "T00:00:00Z");
         date.setUTCDate(date.getUTCDate() + offset);
         return date.toISOString().slice(0, 10) >= today;
       });
+      const callsPerDate = q.tripType === "round-trip" ? 2 : 1;
+      const availableDates = account.data.searches_left === null ? futureOffsets.length
+        : Math.floor(account.data.searches_left / callsPerDate);
+      if (availableDates < 1) return json({
+        ok: false, status: "monthly_quota_exhausted", provider: "SerpApi",
+        quota: account.data, message: "A franquia mensal da SerpApi acabou ou não comporta esta consulta."
+      }, 429);
+      // Search the requested date first, then the nearest future flexible dates.
+      const prioritizedOffsets = [...futureOffsets].sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
+      const offsets = prioritizedOffsets.slice(0, availableDates).sort((a, b) => a - b);
+      const validOffsets = offsets;
       if (!validOffsets.length) return json({ ok: false, error: "Todas as datas dentro da flexibilidade estão no passado." }, 400);
       const addDays = (date, days) => {
         const value = new Date(date + "T00:00:00Z");
@@ -820,9 +865,10 @@ export default {
       }
       const primaryRaw = firstRaw || {};
       return json({
-        ok: true, provider: "SerpApi / Google Flights", live_search: true, version: "2.4.1",
+        ok: true, provider: "SerpApi / Google Flights", live_search: true, version: "2.4.4",
         searched_at: new Date().toISOString(), search: q, count: results.length, results,
-        flexibility: { requested_days: q.flexibilityDays, offsets_requested: offsets, offsets_searched: validOffsets, date_searches: dateSearches, provider_requests: providerRequests, note: "Na ida e volta, a data de retorno é deslocada pelo mesmo número de dias para preservar a duração planejada da viagem." },
+        quota: { plan_name: account.data.plan_name, searches_left_before: account.data.searches_left, searches_per_month: account.data.searches_per_month, provider_requests_this_search: providerRequests, searches_reserved_per_date: callsPerDate, dates_limited_by_quota: offsets.length < requestedOffsets.length },
+        flexibility: { requested_days: q.flexibilityDays, offsets_requested: requestedOffsets, offsets_searched: validOffsets, date_searches: dateSearches, provider_requests: providerRequests, note: "Na ida e volta, a data de retorno é deslocada pelo mesmo número de dias para preservar a duração planejada da viagem." },
         return_selection: q.tripType === "round-trip" ? { completed: !returnSelectionIncomplete && results.length > 0, provider_requests: Math.max(0, providerRequests - dateSearches.length), dates_with_results: dateSearches.filter(item => item.status === "results").length } : null,
         price_insights: primaryRaw.price_insights || null,
         provider_search_url: primaryRaw.search_metadata?.google_flights_url || null,
@@ -867,7 +913,7 @@ export default {
       });
     }
     if (request.method === "GET" && path === "/api/hotels/search") return json({ ok: false, status: "provider_not_configured", message: "A integração com provedor real de hotéis ainda não foi configurada." }, 501);
-    return json({ ok: false, error: "Rota não encontrada.", available_routes: ["GET /api/health", "GET /api/db-check", "GET /api/airports?q=palmas", "POST /api/flights/search", "POST /api/flights/booking-options", "POST /api/duffel/test-search (token de teste)", "POST /api/flights/compare-test (comparador Duffel isolado)", "POST /api/flights/compare-live (tarifas comerciais Duffel)", "GET /api/hotels/search"] }, 404);
+    return json({ ok: false, error: "Rota não encontrada.", available_routes: ["GET /api/health", "GET /api/db-check", "GET /api/airports?q=palmas", "GET /api/provider/usage", "POST /api/flights/search", "POST /api/flights/booking-options", "GET /api/hotels/search"] }, 404);
   }
 };
 
