@@ -207,3 +207,109 @@ test("Duffel test endpoint requires a test token and never accepts live credenti
   }), { DUFFEL_API_TOKEN: "duffel_live_do_not_use" });
   assert.equal(live.status, 403);
 });
+
+
+test("Duffel test offers enter the isolated intelligent flight comparator", async () => {
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push({ url: String(url), method: options.method || "GET" });
+    if (String(url).includes("/air/offer_requests")) {
+      return new Response(JSON.stringify({ data: {
+        id: "orq_test",
+        offers: [{
+          id: "off_test",
+          owner: { name: "Test Airways" },
+          total_amount: "123.45",
+          total_currency: "BRL",
+          slices: [{
+            origin: { iata_code: "PMW" },
+            destination: { iata_code: "GRU" },
+            segments: [{
+              id: "seg_test",
+              origin: { iata_code: "PMW", name: "Palmas" },
+              destination: { iata_code: "GRU", name: "São Paulo" },
+              departing_at: "2027-07-12T10:00:00",
+              arriving_at: "2027-07-12T12:00:00",
+              duration: "PT2H",
+              operating_carrier: { name: "Test Airways" },
+              operating_carrier_flight_number: "TA123",
+              passengers: [{
+                passenger_id: "pas_test",
+                cabin_class: "economy",
+                baggages: [{ type: "checked", quantity: 1 }, { type: "carry_on", quantity: 1 }]
+              }]
+            }]
+          }]
+        }]
+      }}), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (String(url).includes("/air/offers/off_test")) {
+      return new Response(JSON.stringify({ data: {
+        id: "off_test",
+        owner: { name: "Test Airways" },
+        total_amount: "123.45",
+        total_currency: "BRL",
+        slices: [{
+          origin: { iata_code: "PMW" },
+          destination: { iata_code: "GRU" },
+          segments: [{
+            id: "seg_test",
+            origin: { iata_code: "PMW", name: "Palmas" },
+            destination: { iata_code: "GRU", name: "São Paulo" },
+            departing_at: "2027-07-12T10:00:00",
+            arriving_at: "2027-07-12T12:00:00",
+            duration: "PT2H",
+            operating_carrier: { name: "Test Airways" },
+            operating_carrier_flight_number: "TA123",
+            passengers: [{
+              passenger_id: "pas_test",
+              cabin_class: "economy",
+              baggages: [{ type: "checked", quantity: 1 }, { type: "carry_on", quantity: 1 }]
+            }]
+          }]
+        }],
+        available_services: []
+      }}), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    throw new Error("Unexpected Duffel test request");
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/flights/compare-test", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        origin: "PMW", destination: "GRU", departure_date: "2027-07-12",
+        trip_type: "one-way", adults: 1, children: 0, travel_class: "economy",
+        flexibility_days: 0
+      })
+    }), { DUFFEL_API_TOKEN: "duffel_test_mock_token" });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.environment, "test");
+    assert.equal(body.test_mode, true);
+    assert.equal(body.provider, "Duffel");
+    assert.equal(body.count, 1);
+    assert.equal(body.results[0].airline, "Test Airways");
+    assert.equal(body.results[0].price, 123.45);
+    assert.equal(body.results[0].currency, "BRL");
+    assert.equal(body.results[0].total_duration_minutes, 120);
+    assert.equal(body.results[0].baggage.items.length, 2);
+    assert.equal(body.results[0].booking_available, false);
+    assert.equal(requests.length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Duffel comparator remains isolated and rejects live tokens", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/flights/compare-test", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      origin: "PMW", destination: "GRU", departure_date: "2027-07-12",
+      trip_type: "one-way", adults: 1, children: 0, travel_class: "economy"
+    })
+  }), { DUFFEL_API_TOKEN: "duffel_live_never_use" });
+  assert.equal(response.status, 403);
+});
