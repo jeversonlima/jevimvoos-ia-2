@@ -44,7 +44,8 @@ jobs:
           node --input-type=commonjs -e '
             const fs = require("fs");
             const items = JSON.parse(fs.readFileSync("/tmp/worker-secrets.json", "utf8"));
-            const names = Array.isArray(items) ? items.map(item => item.name) : [];
+            const records = Array.isArray(items) ? items : (Array.isArray(items.result) ? items.result : (Array.isArray(items.secrets) ? items.secrets : []));
+            const names = records.map(item => item.name);
             if (!names.includes("SERPAPI_API_KEY")) {
               console.error("SERPAPI_API_KEY não está configurado no Worker de produção.");
               process.exit(1);
