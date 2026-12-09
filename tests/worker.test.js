@@ -549,3 +549,78 @@ test("main flight search requires SerpApi credentials", async () => {
   assert.equal(response.status, 503);
   assert.equal(body.status, "provider_credentials_required");
 });
+
+
+test("booking options refuses to call SerpApi when the monthly quota is exhausted", async () => {
+  const originalFetch = globalThis.fetch;
+  let searchCalls = 0;
+  globalThis.fetch = async url => {
+    if (String(url).includes("account.json")) {
+      return new Response(JSON.stringify({
+        plan_name: "Free", searches_per_month: 250, plan_searches_left: 0,
+        this_month_usage: 250
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    searchCalls++;
+    return new Response(JSON.stringify({ booking_options: [] }), {
+      status: 200, headers: { "content-type": "application/json" }
+    });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/flights/booking-options", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        booking_token: "test-booking-token",
+        search_context: {
+          origin: "PMW", destination: "GRU", departureDate: "2027-07-12",
+          returnDate: "", tripType: "one-way", adults: 1, children: 0,
+          travelClass: "economy"
+        }
+      })
+    }), { SERPAPI_API_KEY: "serpapi_test_key" });
+    const body = await response.json();
+    assert.equal(response.status, 429);
+    assert.equal(body.status, "monthly_quota_exhausted");
+    assert.equal(body.quota.searches_left, 0);
+    assert.equal(searchCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("booking options proceeds when SerpApi confirms remaining monthly quota", async () => {
+  const originalFetch = globalThis.fetch;
+  let searchCalls = 0;
+  globalThis.fetch = async url => {
+    if (String(url).includes("account.json")) {
+      return new Response(JSON.stringify({
+        plan_name: "Free", searches_per_month: 250, plan_searches_left: 7,
+        this_month_usage: 243
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    searchCalls++;
+    return new Response(JSON.stringify({
+      search_parameters: { currency: "BRL" }, selected_flights: [],
+      booking_options: [], baggage_prices: []
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/flights/booking-options", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        booking_token: "test-booking-token",
+        search_context: {
+          origin: "PMW", destination: "GRU", departureDate: "2027-07-12",
+          returnDate: "", tripType: "one-way", adults: 1, children: 0,
+          travelClass: "economy"
+        }
+      })
+    }), { SERPAPI_API_KEY: "serpapi_test_key" });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.ok, true);
+    assert.equal(searchCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
