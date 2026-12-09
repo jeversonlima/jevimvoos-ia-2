@@ -475,6 +475,108 @@ async function duffelTestSearch(body, env) {
   }) };
 }
 
+function parseIsoDurationMinutes(value) {
+  if (typeof value !== "string") return null;
+  const match = value.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
+  if (!match) return null;
+  return (Number(match[1] || 0) * 60) + Number(match[2] || 0) + (Number(match[3] || 0) / 60);
+}
+
+function normalizeDuffelOfferForComparator(offer, index, tripType) {
+  const baggage = normalizeDuffelBaggage(offer);
+  const slices = (offer.slices || []).map((slice, sliceIndex) => {
+    const segments = (slice.segments || []).map(segment => ({
+      airline: segment.operating_carrier?.name || offer.owner?.name || null,
+      flight_number: segment.operating_carrier_flight_number || null,
+      departure_airport: {
+        id: segment.origin?.iata_code || slice.origin?.iata_code || null,
+        name: segment.origin?.name || null,
+        time: segment.departing_at || null
+      },
+      arrival_airport: {
+        id: segment.destination?.iata_code || slice.destination?.iata_code || null,
+        name: segment.destination?.name || null,
+        time: segment.arriving_at || null
+      },
+      duration_minutes: parseIsoDurationMinutes(segment.duration),
+      travel_class: segment.passengers?.[0]?.cabin_class || null
+    }));
+    return {
+      leg: sliceIndex === 0 ? "ida" : "volta",
+      origin: slice.origin?.iata_code || null,
+      destination: slice.destination?.iata_code || null,
+      segments,
+      stops: Math.max(0, segments.length - 1),
+      total_duration_minutes: segments.reduce((sum, segment) => sum + (segment.duration_minutes || 0), 0)
+    };
+  });
+  const allSegments = slices.flatMap(slice => slice.segments);
+  const price = offer.total_amount === null || offer.total_amount === undefined ? null : Number(offer.total_amount);
+  const validPrice = Number.isFinite(price) ? price : null;
+  const stops = slices.reduce((sum, slice) => sum + slice.stops, 0);
+  const duration = slices.reduce((sum, slice) => sum + slice.total_duration_minutes, 0);
+  const baggageItems = baggage.slices.flatMap(slice => slice.segments.flatMap(segment =>
+    segment.passengers.flatMap(passenger => passenger.baggage.map(item => ({
+      ...item, passenger_id: passenger.passenger_id, segment_id: segment.segment_id, leg: slice.slice_index === 0 ? "ida" : "volta"
+    })))
+  ));
+  return {
+    id: String(index + 1),
+    provider: "Duffel",
+    airline: offer.owner?.name || allSegments.map(segment => segment.airline).filter(Boolean).join(" / ") || "Companhia não informada",
+    flight_numbers: allSegments.map(segment => segment.flight_number).filter(Boolean),
+    trip_type: tripType,
+    price: validPrice,
+    currency: offer.total_currency || null,
+    price_scope: tripType === "round-trip" ? "round_trip_total" : "one_way_total",
+    total_duration_minutes: duration,
+    stops,
+    slices,
+    departure: slices[0]?.segments[0]?.departure_airport || null,
+    arrival: slices[0]?.segments.at(-1)?.arrival_airport || null,
+    baggage: { ...baggage, items: baggageItems },
+    baggage_information: baggageItems,
+    booking_available: false,
+    booking_note: "Resultado de teste da Duffel. Não há link de compra nem reserva disponível neste ambiente.",
+    offer_expires_at: offer.expires_at || null,
+    detail_status: offer.detail_status || "search_offer_only",
+    balance_score: null
+  };
+}
+
+async function duffelCompareTestSearch(body, env) {
+  const result = await duffelTestSearch(body, env);
+  if (!result.response.ok) return { response: result.response };
+  const payload = await result.response.json();
+  const q = validateFlightSearch({ ...body, flexibility_days: 0 }).data;
+  const normalized = (payload.offers || []).map((offer, index) =>
+    normalizeDuffelOfferForComparator(offer, index, q.tripType)
+  );
+  const results = scoreFlights(normalized);
+  return {
+    response: json({
+      ok: true,
+      provider: "Duffel",
+      environment: "test",
+      comparator: "JevimVoos IA",
+      live_search: false,
+      test_mode: true,
+      searched_at: new Date().toISOString(),
+      search: q,
+      count: results.length,
+      results,
+      comparison: {
+        weights: { price: 50, duration: 30, stops: 20 },
+        score_scale: "0 = melhor equilíbrio relativo; 100 = pior entre as ofertas retornadas",
+        method: "Preço 50%, duração total 30%, escalas 20%; pesos redistribuídos quando dados não estão disponíveis.",
+        scope: "Pontuação calculada apenas entre ofertas retornadas pela Duffel nesta consulta de teste."
+      },
+      offer_request_id: payload.offer_request_id || null,
+      note: "Ambiente isolado de testes. Preços, disponibilidade e regras são dados de teste da Duffel; não representam tarifas comerciais nem permitem compra. Bagagem é apresentada somente quando retornada pelo provedor."
+    })
+  };
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
@@ -486,6 +588,12 @@ export default {
       let body;
       try { body = await request.json(); } catch { return json({ ok: false, error: "Corpo JSON inválido." }, 400); }
       const result = await duffelTestSearch(body, env);
+      return result.response;
+    }
+    if (request.method === "POST" && path === "/api/flights/compare-test") {
+      let body;
+      try { body = await request.json(); } catch { return json({ ok: false, error: "Corpo JSON inválido." }, 400); }
+      const result = await duffelCompareTestSearch(body, env);
       return result.response;
     }
     if (request.method === "GET" && path === "/api/db-check") {
@@ -720,7 +828,7 @@ export default {
       });
     }
     if (request.method === "GET" && path === "/api/hotels/search") return json({ ok: false, status: "provider_not_configured", message: "A integração com provedor real de hotéis ainda não foi configurada." }, 501);
-    return json({ ok: false, error: "Rota não encontrada.", available_routes: ["GET /api/health", "GET /api/db-check", "GET /api/airports?q=palmas", "POST /api/flights/search", "POST /api/flights/booking-options", "POST /api/duffel/test-search (token de teste)", "GET /api/hotels/search"] }, 404);
+    return json({ ok: false, error: "Rota não encontrada.", available_routes: ["GET /api/health", "GET /api/db-check", "GET /api/airports?q=palmas", "POST /api/flights/search", "POST /api/flights/booking-options", "POST /api/duffel/test-search (token de teste)", "POST /api/flights/compare-test (comparador Duffel isolado)", "GET /api/hotels/search"] }, 404);
   }
 };
 
