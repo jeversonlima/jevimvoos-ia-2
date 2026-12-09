@@ -117,10 +117,69 @@ jobs:
               passenger_count: d.search ? d.search.adults + d.search.children : null,
               travel_class: d.search?.travelClass ?? null,
               count: d.count ?? null,
-              baggage_status: d.results?.[0]?.baggage?.baggage_status ?? null
+              baggage_status: d.results?.[0]?.baggage?.baggage_status ?? null,
+              baggage_by_offer: (d.results || []).map(offer => ({
+                slices: (offer.baggage?.slices || []).map(slice => ({
+                  slice_index: slice.slice_index,
+                  origin: slice.origin,
+                  destination: slice.destination,
+                  segments: (slice.segments || []).map(segment => ({
+                    segment_id: segment.segment_id,
+                    passenger_count: (segment.passengers || []).length,
+                    passengers: (segment.passengers || []).map(passenger => ({
+                      passenger_id: passenger.passenger_id,
+                      fare_brand: passenger.fare_brand,
+                      baggage_items: (passenger.baggage || []).map(item => ({
+                        type: item.type, quantity: item.quantity, weight: item.weight
+                      }))
+                    }))
+                  }))
+                }))
+              }))
             };
-            console.log("Round-trip / 2 adults / business validation:", JSON.stringify(result));
+            console.log("Round-trip / 2 adults / business / baggage per passenger and leg:", JSON.stringify(result));
             if (result.http_status >= 400 || !result.ok || result.environment !== "test" || result.test_mode !== true) process.exit(1);
+            const offers = d.results || [];
+            if (offers.length) {
+              const legs = offers[0].baggage?.slices || [];
+              if (legs.length !== 2) {
+                console.error("INCONCLUSIVO: oferta não apresentou exatamente dois trechos de bagagem.");
+                process.exit(1);
+              }
+              for (const leg of legs) for (const segment of leg.segments || []) {
+                if ((segment.passengers || []).length !== 2) {
+                  console.error("INCONCLUSIVO: a oferta não apresentou os dois passageiros em cada segmento.");
+                  process.exit(1);
+                }
+              }
+            } else {
+              console.log("INCONCLUSIVO: Duffel não retornou oferta de ida e volta para este cenário.");
+            }
+          '
+
+      - name: Verify round-trip variation with one adult in economy
+        shell: bash
+        run: |
+          set -euo pipefail
+          code="$(curl --silent --show-error --output /tmp/duffel-round-trip-economy.json --write-out '%{http_code}' -X POST "https://jevimvoos-ia-2-staging.jeverson-lima.workers.dev/api/flights/compare-test" -H "content-type: application/json" --data '{"origin":"BTS","destination":"ABV","trip_type":"round-trip","departure_date":"2027-01-15","return_date":"2027-01-22","adults":1,"children":0,"travel_class":"economy","flexibility_days":0}')"
+          HTTP_CODE="$code" node -e '
+            const fs = require("fs");
+            const d = JSON.parse(fs.readFileSync("/tmp/duffel-round-trip-economy.json", "utf8"));
+            const offers = d.results || [];
+            const summary = {
+              http_status: Number(process.env.HTTP_CODE),
+              environment: d.environment,
+              test_mode: d.test_mode,
+              trip_type: d.search?.tripType,
+              adults: d.search?.adults,
+              travel_class: d.search?.travelClass,
+              offers: offers.length,
+              currencies: [...new Set(offers.map(o => o.currency).filter(Boolean))],
+              baggage_slices: offers.map(o => (o.baggage?.slices || []).length)
+            };
+            console.log("Round-trip / 1 adult / economy variation:", JSON.stringify(summary));
+            if (summary.http_status >= 400 || !d.ok || d.environment !== "test" || d.test_mode !== true) process.exit(1);
+            if (!offers.length) console.log("INCONCLUSIVO: sem oferta para esta variação nesta rota/data.");
           '
 
       - name: Homologate all four cabin classes against Duffel test API
