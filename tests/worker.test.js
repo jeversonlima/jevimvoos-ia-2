@@ -313,3 +313,121 @@ test("Duffel comparator remains isolated and rejects live tokens", async () => {
   }), { DUFFEL_API_TOKEN: "duffel_live_never_use" });
   assert.equal(response.status, 403);
 });
+
+
+test("Duffel comparator validates round-trip, two adults, business class and baggage per passenger and leg", async () => {
+  const originalFetch = globalThis.fetch;
+  let submitted;
+  const makeSlice = (origin, destination, date, suffix) => ({
+    origin: { iata_code: origin }, destination: { iata_code: destination },
+    segments: [{
+      id: `seg_${suffix}`,
+      origin: { iata_code: origin, name: origin },
+      destination: { iata_code: destination, name: destination },
+      departing_at: `${date}T08:00:00`,
+      arriving_at: `${date}T10:30:00`,
+      duration: "PT2H30M",
+      operating_carrier: { name: "Test Airways" },
+      operating_carrier_flight_number: `TA${suffix}`,
+      passengers: [
+        { passenger_id: "pas_1", cabin_class: "business", baggages: [{ type: "checked", quantity: 2, weight: "32kg" }] },
+        { passenger_id: "pas_2", cabin_class: "business", baggages: [{ type: "carry_on", quantity: 1 }] }
+      ]
+    }]
+  });
+  const slices = [
+    makeSlice("PMW", "GRU", "2027-07-12", "out"),
+    makeSlice("GRU", "PMW", "2027-07-19", "back")
+  ];
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes("/air/offer_requests")) {
+      submitted = JSON.parse(options.body);
+      return new Response(JSON.stringify({ data: { id: "orq_round", offers: [{
+        id: "off_round", owner: { name: "Test Airways" }, total_amount: "987.65",
+        total_currency: "BRL", slices
+      }] } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (String(url).includes("/air/offers/off_round")) {
+      return new Response(JSON.stringify({ data: {
+        id: "off_round", owner: { name: "Test Airways" }, total_amount: "987.65",
+        total_currency: "BRL", slices, available_services: []
+      } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    throw new Error("Unexpected Duffel request");
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/flights/compare-test", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        origin: "PMW", destination: "GRU", departure_date: "2027-07-12",
+        return_date: "2027-07-19", trip_type: "round-trip", adults: 2,
+        children: 0, travel_class: "business", flexibility_days: 0
+      })
+    }), { DUFFEL_API_TOKEN: "duffel_test_mock_token" });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(submitted.data.slices.length, 2);
+    assert.equal(submitted.data.passengers.length, 2);
+    assert.ok(submitted.data.passengers.every(passenger => passenger.type === "adult"));
+    assert.equal(submitted.data.cabin_class, "business");
+    assert.equal(body.results[0].trip_type, "round-trip");
+    assert.equal(body.results[0].slices.length, 2);
+    assert.equal(body.results[0].slices[0].leg, "ida");
+    assert.equal(body.results[0].slices[1].leg, "volta");
+    assert.equal(body.results[0].passenger_count, 2);
+    assert.equal(body.results[0].travel_class, "business");
+    const items = body.results[0].baggage.items;
+    assert.ok(items.some(item => item.passenger_id === "pas_1" && item.leg === "ida" && item.type === "checked_bag" && item.weight === "32kg"));
+    assert.ok(items.some(item => item.passenger_id === "pas_2" && item.leg === "ida" && item.type === "cabin_bag"));
+    assert.ok(items.some(item => item.passenger_id === "pas_1" && item.leg === "volta" && item.type === "checked_bag"));
+    assert.ok(items.some(item => item.passenger_id === "pas_2" && item.leg === "volta" && item.type === "cabin_bag"));
+    assert.equal(body.results[0].price_scope, "round_trip_total");
+    assert.equal(body.results[0].booking_available, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Duffel test comparator sends each supported cabin class without leaving test mode", async () => {
+  const originalFetch = globalThis.fetch;
+  const submittedClasses = [];
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes("/air/offer_requests")) {
+      const data = JSON.parse(options.body).data;
+      submittedClasses.push(data.cabin_class);
+      return new Response(JSON.stringify({ data: { id: "orq_class", offers: [{
+        id: `off_${data.cabin_class}`, owner: { name: "Test Airways" },
+        total_amount: "100.00", total_currency: "BRL", slices: []
+      }] } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (String(url).includes("/air/offers/")) {
+      const id = String(url).split("/").pop().split("?")[0];
+      const cabin = id.replace("off_", "");
+      return new Response(JSON.stringify({ data: {
+        id, owner: { name: "Test Airways" }, total_amount: "100.00",
+        total_currency: "BRL", slices: [], available_services: [],
+        metadata: { requested_cabin_class: cabin }
+      } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    throw new Error("Unexpected Duffel request");
+  };
+  try {
+    for (const travelClass of ["economy", "premium_economy", "business", "first"]) {
+      const response = await worker.fetch(new Request("https://example.test/api/flights/compare-test", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          origin: "PMW", destination: "GRU", departure_date: "2027-07-12",
+          trip_type: "one-way", adults: 1, children: 0,
+          travel_class: travelClass, flexibility_days: 0
+        })
+      }), { DUFFEL_API_TOKEN: "duffel_test_mock_token" });
+      const body = await response.json();
+      assert.equal(response.status, 200);
+      assert.equal(body.environment, "test");
+      assert.equal(body.test_mode, true);
+    }
+    assert.deepEqual(submittedClasses, ["economy", "premium_economy", "business", "first"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
