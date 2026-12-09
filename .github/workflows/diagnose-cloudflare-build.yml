@@ -1,0 +1,35 @@
+name: Diagnose Cloudflare Worker build (no deployment)
+
+on:
+  push:
+    branches:
+      - serpapi-migration-validation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wrangler-dry-run:
+    name: Build Worker locally with Wrangler (dry run only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build Worker without deployment
+        run: npx wrangler deploy --dry-run --outdir=/tmp/jevimvoos-wrangler-dry-run --log-level=debug
+
+      - name: Verify generated Worker bundle
+        run: |
+          test -s /tmp/jevimvoos-wrangler-dry-run/index.js
+          echo "Wrangler generated the Worker bundle successfully; no deployment was performed."
