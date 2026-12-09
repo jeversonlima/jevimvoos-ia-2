@@ -43,6 +43,22 @@ jobs:
           echo "Cloudflare credentials are present."
 
 
+      - name: Verify Duffel live secret in GitHub Actions
+        shell: bash
+        env:
+          DUFFEL_API_TOKEN: ${{ secrets.DUFFEL_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DUFFEL_API_TOKEN:-}" ]]; then
+            echo "DUFFEL_API_TOKEN não está configurado nos Secrets do GitHub Actions."
+            exit 1
+          fi
+          if [[ "${DUFFEL_API_TOKEN}" != duffel_live_* ]]; then
+            echo "O secret DUFFEL_API_TOKEN do GitHub Actions não tem prefixo live."
+            exit 1
+          fi
+          echo "Secret Duffel live do GitHub Actions presente e com ambiente correto (valor oculto)."
+
       - name: Verify Duffel live secret binding on production Worker
         shell: bash
         env:
