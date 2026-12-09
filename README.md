@@ -33,7 +33,8 @@ O workflow `.github/workflows/deploy-cloudflare.yml` executa os testes e publica
 - `GET /api/health` — versão e estado do Worker.
 - `GET /api/db-check` — conectividade com Supabase.
 - `GET /api/airports?q=...` — autocomplete.
-- `POST /api/flights/search` — pesquisa de voos.
+- `POST /api/flights/search` — pesquisa principal atual (SerpApi / Google Flights).
+- `POST /api/flights/compare-test` — comparador Duffel isolado, exclusivo para token `duffel_test_`; aceita ida/volta, adultos/crianças conforme validação da API e classes econômica, premium economy, executiva e primeira. Não oferece compra ou reserva.
 - `POST /api/flights/booking-options` — opções de compra.
 - `GET /api/hotels/search` — retorna 501 até que um fornecedor real de hotéis seja configurado.
 
@@ -90,3 +91,12 @@ Depois do deploy, valide:
 - Pesquisa de hotéis: requer escolha e credenciais de um fornecedor real.
 - Reserva/emissão: não implementadas; os links de vendedores são apenas opções retornadas pelo provedor.
 - Proteção de tráfego e CORS de produção: configurar os domínios públicos definitivos e política de rate limiting na camada Cloudflare antes de abrir o serviço ao público.
+
+
+## Duffel — homologação isolada
+
+A integração Duffel permanece isolada na branch `feature/duffel-baggage-test-integration` e no Worker `jevimvoos-ia-2-staging`. O endpoint `POST /api/flights/compare-test` usa o mesmo motor `scoreFlights` do comparador principal, mas exige token `duffel_test_`, marca a resposta como `environment: test` / `test_mode: true` e desabilita compra/reserva. Não mescla tarifas de teste no endpoint público de pesquisa.
+
+A normalização preserva trechos, passageiros, classe, bagagem por passageiro e segmento, além de identificar ida e volta. Peso, dimensões, inclusão e serviços adicionais só são exibidos quando retornados pela Duffel. Serviços opcionais não são somados ao preço base sem seleção.
+
+A promoção da Duffel para o endpoint principal exige homologação de ida e volta, múltiplos passageiros, quatro classes, consistência de bagagem por passageiro/trecho e revisão de preços/moedas. Até lá, não mesclar na `main` nem publicar no Worker principal.
