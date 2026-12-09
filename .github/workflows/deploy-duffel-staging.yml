@@ -67,7 +67,7 @@ jobs:
           http_code="$(curl --silent --show-error \
             --output /tmp/duffel-response.json \
             --write-out '%{http_code}' \
-            -X POST "https://jevimvoos-ia-2-staging.jeverson-lima.workers.dev/api/duffel/test-search" \
+            -X POST "https://jevimvoos-ia-2-staging.jeverson-lima.workers.dev/api/flights/compare-test" \
             -H "content-type: application/json" \
             --data '{"origin":"BTS","destination":"ABV","trip_type":"one-way","departure_date":"2027-01-15","adults":1,"children":0,"travel_class":"economy"}')"
           HTTP_CODE="$http_code" node -e '
@@ -85,12 +85,15 @@ jobs:
               environment: d.environment ?? null,
               offer_request_id: d.offer_request_id ?? null,
               count: d.count ?? null,
-              offers: d.offers?.map(o => ({
-                id: o.id, owner: o.owner, total_amount: o.total_amount,
-                total_currency: o.total_currency, detail_status: o.detail_status,
+              comparator: d.comparator ?? null,
+              test_mode: d.test_mode ?? false,
+              results: d.results?.map(o => ({
+                id: o.id, airline: o.airline, price: o.price,
+                currency: o.currency, total_duration_minutes: o.total_duration_minutes,
+                stops: o.stops, balance_score: o.balance_score,
                 baggage: o.baggage
               })) ?? []
             };
             console.log(JSON.stringify(result, null, 2));
-            if (result.http_status >= 400 || !result.ok || result.environment !== "test") process.exit(1);
+            if (result.http_status >= 400 || !result.ok || result.environment !== "test" || result.test_mode !== true || result.comparator !== "JevimVoos IA" || !Array.isArray(d.results)) process.exit(1);
           '
