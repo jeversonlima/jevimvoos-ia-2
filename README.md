@@ -100,3 +100,12 @@ A integração Duffel permanece isolada na branch `feature/duffel-baggage-test-i
 A normalização preserva trechos, passageiros, classe, bagagem por passageiro e segmento, além de identificar ida e volta. Peso, dimensões, inclusão e serviços adicionais só são exibidos quando retornados pela Duffel. Serviços opcionais não são somados ao preço base sem seleção.
 
 A promoção da Duffel para o endpoint principal exige homologação de ida e volta, múltiplos passageiros, quatro classes, consistência de bagagem por passageiro/trecho e revisão de preços/moedas. Até lá, não mesclar na `main` nem publicar no Worker principal.
+
+
+### Limites conhecidos e critérios de publicação
+
+- A classe solicitada é enviada no campo `cabin_class`; a aceitação real deve ser confirmada por ofertas que retornem a mesma `cabin_class` nos passageiros/segmentos. Uma resposta HTTP 200 sem ofertas não comprova disponibilidade daquela classe.
+- A API de criação de Offer Request não oferece um campo de moeda de apresentação. `total_currency` é preservada exatamente como retornada pela Duffel; não há conversão cambial nesta integração. A moeda depende da configuração da organização Duffel/agente e/ou do retorno da companhia. Os testes automatizados cobrem preservação de USD, EUR e BRL, mas isso não comprova que uma única conta de teste possa emitir as três moedas.
+- A bagagem é associada a passageiro e segmento conforme `slices[].segments[].passengers[].baggages`. Ausência de bagagem retornada deve permanecer como "não informado pelo provedor", nunca como franquia zero ou mala incluída.
+- Para publicar, exigir evidência real de oferta e classe para cada cabine; conferir ida e volta, múltiplos passageiros, bagagem por passageiro/segmento, consistência de preço/moeda e regressão do comparador. Resultados sem oferta devem ser marcados como inconclusivos, não como aprovação.
+- A integração continua em staging e não deve ser mesclada na `main` até o aceite formal da homologação. A publicação futura deve ser uma mudança separada, com revisão e rollback preparados.
