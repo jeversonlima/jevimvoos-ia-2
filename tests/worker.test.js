@@ -478,3 +478,49 @@ test("Duffel comparator preserves provider currency codes without converting val
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Duffel live comparator requires live token and returns only live-mode commercial offers", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes("/air/offer_requests")) {
+      return new Response(JSON.stringify({ data: { id: "orq_live", offers: [{
+        id: "off_live", owner: { name: "Commercial Airways" }, total_amount: "456.78",
+        total_currency: "BRL", live_mode: true, slices: []
+      }] } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (String(url).includes("/air/offers/off_live")) {
+      return new Response(JSON.stringify({ data: {
+        id: "off_live", owner: { name: "Commercial Airways" }, total_amount: "456.78",
+        total_currency: "BRL", live_mode: true, slices: [], available_services: []
+      } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    throw new Error("Unexpected Duffel live request");
+  };
+  try {
+    const body = {
+      origin: "PMW", destination: "GRU", departure_date: "2027-07-12",
+      trip_type: "one-way", adults: 1, children: 0, travel_class: "economy",
+      flexibility_days: 0
+    };
+    const wrongEnvironment = await worker.fetch(new Request("https://example.test/api/flights/compare-live", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
+    }), { DUFFEL_API_TOKEN: "duffel_test_mock_token" });
+    assert.equal(wrongEnvironment.status, 403);
+    const response = await worker.fetch(new Request("https://example.test/api/flights/compare-live", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
+    }), { DUFFEL_API_TOKEN: "duffel_live_mock_token" });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.environment, "live");
+    assert.equal(result.live_search, true);
+    assert.equal(result.test_mode, false);
+    assert.equal(result.count, 1);
+    assert.equal(result.results[0].price, 456.78);
+    assert.equal(result.results[0].currency, "BRL");
+    assert.equal(result.results[0].booking_available, false);
+    assert.match(result.results[0].booking_note, /checkout ainda não estão integrados/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
