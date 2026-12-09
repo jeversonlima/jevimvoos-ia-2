@@ -97,3 +97,29 @@ jobs:
             console.log(JSON.stringify(result, null, 2));
             if (result.http_status >= 400 || !result.ok || result.environment !== "test" || result.test_mode !== true || result.comparator !== "JevimVoos IA" || !Array.isArray(d.results)) process.exit(1);
           '
+          round_trip_code="$(curl --silent --show-error \
+            --output /tmp/duffel-round-trip-response.json \
+            --write-out '%{http_code}' \
+            -X POST "https://jevimvoos-ia-2-staging.jeverson-lima.workers.dev/api/flights/compare-test" \
+            -H "content-type: application/json" \
+            --data '{"origin":"BTS","destination":"ABV","trip_type":"round-trip","departure_date":"2027-01-15","return_date":"2027-01-22","adults":2,"children":0,"travel_class":"business","flexibility_days":0}')"
+          HTTP_CODE="$round_trip_code" node -e '
+            const fs = require("fs");
+            let d = {};
+            try { d = JSON.parse(fs.readFileSync("/tmp/duffel-round-trip-response.json", "utf8")); }
+            catch { d = { message: "Worker retornou corpo não JSON." }; }
+            const result = {
+              http_status: Number(process.env.HTTP_CODE),
+              ok: d.ok ?? false,
+              environment: d.environment ?? null,
+              test_mode: d.test_mode ?? false,
+              trip_type: d.search?.tripType ?? null,
+              passenger_count: d.search ? d.search.adults + d.search.children : null,
+              travel_class: d.search?.travelClass ?? null,
+              count: d.count ?? null,
+              baggage_status: d.results?.[0]?.baggage?.baggage_status ?? null
+            };
+            console.log("Round-trip / 2 adults / business validation:", JSON.stringify(result));
+            if (result.http_status >= 400 || !result.ok || result.environment !== "test" || result.test_mode !== true) process.exit(1);
+          '
+
