@@ -48,7 +48,7 @@ O workflow `.github/workflows/deploy-cloudflare.yml` executa os testes e publica
 
 Configure `SERPAPI_API_KEY` como Secret no Cloudflare Worker. A chave não deve ser incluída no HTML, no GitHub ou em respostas públicas.
 
-O plano gratuito informado pela SerpApi oferece 250 pesquisas mensais e limite de 50 por hora. O Worker consulta a Account API (gratuita, sem consumir créditos) antes da pesquisa e reduz automaticamente o número de datas ao saldo disponível. Uma pesquisa de ida e volta pode consumir até duas consultas por data selecionada; a flexibilidade solicitada pode ser reduzida quando o saldo não comportar todas as datas. O cache padrão de uma hora permanece habilitado; consultas servidas do cache não contam como pesquisa. Consulte o saldo em `GET /api/provider/usage`. A franquia de 250 é do plano SerpApi, não uma cota garantida por usuário do JevimVoos.
+O plano gratuito informado pela SerpApi oferece 250 pesquisas mensais e limite de 50 por hora. O Worker consulta a Account API (gratuita, sem consumir créditos) antes de cada pesquisa de voos e de cada consulta de opções de compra; quando o saldo é desconhecido, interrompe a chamada, e quando chega a zero, bloqueia novas consultas. A pesquisa principal reduz automaticamente o número de datas ao saldo disponível. Uma pesquisa de ida e volta pode consumir até duas consultas por data selecionada; a flexibilidade solicitada pode ser reduzida quando o saldo não comportar todas as datas. O cache padrão de uma hora permanece habilitado; consultas servidas do cache não contam como pesquisa. Consulte o saldo em `GET /api/provider/usage`. A franquia de 250 é do plano SerpApi, não uma cota garantida por usuário do JevimVoos.
 
 ## Supabase
 
