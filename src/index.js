@@ -430,9 +430,10 @@ function normalizeDuffelBaggage(offer) {
   };
 }
 
-async function duffelTestSearch(body, env) {
-  if (!env.DUFFEL_API_TOKEN) return { response: json({ ok: false, status: "provider_credentials_required", provider: "Duffel", message: "Cadastre DUFFEL_API_TOKEN como secret no Cloudflare Worker de teste." }, 503) };
-  if (!env.DUFFEL_API_TOKEN.startsWith("duffel_test_")) return { response: json({ ok: false, status: "test_token_required", message: "Este endpoint isolado aceita somente token Duffel de teste. A produção permanece protegida." }, 403) };
+async function duffelTestSearch(body, env, expectedMode = "test") {
+  if (!env.DUFFEL_API_TOKEN) return { response: json({ ok: false, status: "provider_credentials_required", provider: "Duffel", message: "Cadastre DUFFEL_API_TOKEN como secret no Cloudflare Worker correspondente." }, 503) };
+  const requiredPrefix = expectedMode === "live" ? "duffel_live_" : "duffel_test_";
+  if (!env.DUFFEL_API_TOKEN.startsWith(requiredPrefix)) return { response: json({ ok: false, status: "token_environment_mismatch", message: expectedMode === "live" ? "A rota comercial exige credencial Duffel live." : "A rota de teste aceita somente credencial Duffel de teste." }, 403) };
   const validation = validateFlightSearch({ ...body, flexibility_days: 0 });
   if (validation.error) return { response: json({ ok: false, error: validation.error }, validation.status) };
   const q = validation.data;
@@ -453,6 +454,8 @@ async function duffelTestSearch(body, env) {
   for (const offer of offers.slice(0, 5)) {
     const refreshed = await duffelRequest(`/air/offers/${encodeURIComponent(offer.id)}?return_available_services=true`, env, { method: "GET" });
     const current = refreshed.data || offer;
+    if (expectedMode === "live" && current.live_mode !== true) continue;
+    if (expectedMode === "test" && current.live_mode === true) continue;
     detailed.push({
       id: current.id,
       owner: current.owner?.name || current.owner?.iata_code || null,
@@ -468,7 +471,9 @@ async function duffelTestSearch(body, env) {
   return { response: json({
     ok: true,
     provider: "Duffel",
-    environment: "test",
+    environment: expectedMode,
+    live_search: expectedMode === "live",
+    test_mode: expectedMode === "test",
     offer_request_id: created.data?.id || null,
     count: detailed.length,
     offers: detailed,
@@ -483,7 +488,7 @@ function parseIsoDurationMinutes(value) {
   return (Number(match[1] || 0) * 60) + Number(match[2] || 0) + (Number(match[3] || 0) / 60);
 }
 
-function normalizeDuffelOfferForComparator(offer, index, tripType) {
+function normalizeDuffelOfferForComparator(offer, index, tripType, environment = "test") {
   const baggage = normalizeDuffelBaggage(offer);
   const slices = (offer.slices || []).map((slice, sliceIndex) => {
     const segments = (slice.segments || []).map(segment => ({
@@ -541,7 +546,8 @@ function normalizeDuffelOfferForComparator(offer, index, tripType) {
     baggage: { ...baggage, items: baggageItems },
     baggage_information: baggageItems,
     booking_available: false,
-    booking_note: "Resultado de teste da Duffel. Não há link de compra nem reserva disponível neste ambiente.",
+    booking_note: environment === "live" ? "Tarifa comercial consultada na Duffel. A reserva e o link de compra ainda não estão integrados; não foi realizada nenhuma compra." : "Resultado de teste da Duffel. Não há link de compra nem reserva disponível neste ambiente.",
+    environment,
     offer_expires_at: offer.expires_at || null,
     detail_status: offer.detail_status || "search_offer_only",
     balance_score: null
@@ -549,12 +555,12 @@ function normalizeDuffelOfferForComparator(offer, index, tripType) {
 }
 
 async function duffelCompareTestSearch(body, env) {
-  const result = await duffelTestSearch(body, env);
+  const result = await duffelTestSearch(body, env, "test");
   if (!result.response.ok) return { response: result.response };
   const payload = await result.response.json();
   const q = validateFlightSearch({ ...body, flexibility_days: 0 }).data;
   const normalized = (payload.offers || []).map((offer, index) =>
-    normalizeDuffelOfferForComparator(offer, index, q.tripType)
+    normalizeDuffelOfferForComparator(offer, index, q.tripType, "test")
   );
   const results = scoreFlights(normalized);
   return {
@@ -581,6 +587,29 @@ async function duffelCompareTestSearch(body, env) {
   };
 }
 
+async function duffelCompareLiveSearch(body, env) {
+  const result = await duffelTestSearch(body, env, "live");
+  if (!result.response.ok) return { response: result.response };
+  const payload = await result.response.json();
+  const validated = validateFlightSearch({ ...body, flexibility_days: 0 });
+  if (validated.error) return { response: json({ ok: false, error: validated.error }, validated.status) };
+  const q = validated.data;
+  const normalized = (payload.offers || []).map((offer, index) =>
+    normalizeDuffelOfferForComparator(offer, index, q.tripType, "live")
+  );
+  const results = scoreFlights(normalized);
+  return {
+    response: json({
+      ok: true, provider: "Duffel", environment: "live", live_search: true, test_mode: false,
+      comparator: "JevimVoos IA", searched_at: new Date().toISOString(), search: q,
+      count: results.length, results,
+      comparison: { weights: { price: 50, duration: 30, stops: 20 }, scope: "Pontuação calculada somente entre tarifas comerciais retornadas pela Duffel nesta consulta e na moeda informada pelo provedor." },
+      offer_request_id: payload.offer_request_id || null,
+      note: "Tarifas comerciais consultadas na Duffel. Valores e disponibilidade podem mudar. A integração de reserva/checkout ainda não está disponível; nenhum bilhete foi reservado ou comprado. Bagagem é exibida somente quando informada pelo provedor."
+    })
+  };
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
@@ -592,6 +621,12 @@ export default {
       let body;
       try { body = await request.json(); } catch { return json({ ok: false, error: "Corpo JSON inválido." }, 400); }
       const result = await duffelTestSearch(body, env);
+      return result.response;
+    }
+    if (request.method === "POST" && path === "/api/flights/compare-live") {
+      let body;
+      try { body = await request.json(); } catch { return json({ ok: false, error: "Corpo JSON inválido." }, 400); }
+      const result = await duffelCompareLiveSearch(body, env);
       return result.response;
     }
     if (request.method === "POST" && path === "/api/flights/compare-test") {
@@ -832,7 +867,7 @@ export default {
       });
     }
     if (request.method === "GET" && path === "/api/hotels/search") return json({ ok: false, status: "provider_not_configured", message: "A integração com provedor real de hotéis ainda não foi configurada." }, 501);
-    return json({ ok: false, error: "Rota não encontrada.", available_routes: ["GET /api/health", "GET /api/db-check", "GET /api/airports?q=palmas", "POST /api/flights/search", "POST /api/flights/booking-options", "POST /api/duffel/test-search (token de teste)", "POST /api/flights/compare-test (comparador Duffel isolado)", "GET /api/hotels/search"] }, 404);
+    return json({ ok: false, error: "Rota não encontrada.", available_routes: ["GET /api/health", "GET /api/db-check", "GET /api/airports?q=palmas", "POST /api/flights/search", "POST /api/flights/booking-options", "POST /api/duffel/test-search (token de teste)", "POST /api/flights/compare-test (comparador Duffel isolado)", "POST /api/flights/compare-live (tarifas comerciais Duffel)", "GET /api/hotels/search"] }, 404);
   }
 };
 
