@@ -123,3 +123,38 @@ jobs:
             if (result.http_status >= 400 || !result.ok || result.environment !== "test" || result.test_mode !== true) process.exit(1);
           '
 
+      - name: Homologate all four cabin classes against Duffel test API
+        shell: bash
+        run: |
+          set -euo pipefail
+          for cabin in economy premium_economy business first; do
+            body="$(CABIN="$cabin" node -e 'process.stdout.write(JSON.stringify({origin:"BTS",destination:"ABV",trip_type:"one-way",departure_date:"2027-01-15",adults:2,children:0,travel_class:process.env.CABIN,flexibility_days:0}))')"
+            code="$(curl --silent --show-error --output "/tmp/duffel-$cabin.json" --write-out '%{http_code}' -X POST "https://jevimvoos-ia-2-staging.jeverson-lima.workers.dev/api/flights/compare-test" -H "content-type: application/json" --data "$body")"
+            HTTP_CODE="$code" CABIN="$cabin" FILE="/tmp/duffel-$cabin.json" node -e '
+              const fs = require("fs");
+              const d = JSON.parse(fs.readFileSync(process.env.FILE, "utf8"));
+              const offers = d.results || [];
+              const observedClasses = [...new Set(offers.flatMap(o => (o.slices || []).flatMap(s => (s.segments || []).map(seg => seg.travel_class).filter(Boolean))))];
+              const summary = {
+                requested_class: process.env.CABIN,
+                http_status: Number(process.env.HTTP_CODE),
+                environment: d.environment ?? null,
+                offers: offers.length,
+                observed_segment_classes: observedClasses,
+                currencies: [...new Set(offers.map(o => o.currency).filter(Boolean))],
+                baggage: offers.map(o => ({
+                  slices: (o.baggage?.slices || []).length,
+                  segments: (o.baggage?.slices || []).reduce((n, s) => n + s.segments.length, 0),
+                  passengers_with_baggage: (o.baggage?.slices || []).flatMap(s => s.segments).reduce((n, seg) => n + seg.passengers.filter(p => p.baggage.length).length, 0)
+                }))
+              };
+              console.log("Duffel real test-mode cabin-class check:", JSON.stringify(summary));
+              if (summary.http_status >= 400 || d.environment !== "test" || d.test_mode !== true) process.exit(1);
+              if (offers.length && observedClasses.some(value => value !== process.env.CABIN)) {
+                console.error("A oferta retornou classe diferente da solicitada; revisão necessária.");
+                process.exit(1);
+              }
+              if (!offers.length) console.log("INCONCLUSIVO: Duffel não retornou ofertas para esta classe nesta rota/data.");
+            '
+          done
+
