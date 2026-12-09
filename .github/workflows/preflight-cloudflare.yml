@@ -53,6 +53,7 @@ jobs:
           '
 
       - name: Check deployed Worker version
+        if: always()
         run: |
           set -euo pipefail
           curl --retry 3 --retry-delay 3 --fail --silent --show-error \
@@ -67,6 +68,7 @@ jobs:
           '
 
       - name: Check SerpApi quota endpoint
+        if: always()
         run: |
           set -euo pipefail
           curl --retry 3 --retry-delay 3 --fail --silent --show-error \
@@ -82,6 +84,7 @@ jobs:
           '
 
       - name: Check Supabase connectivity and airport autocomplete
+        if: always()
         run: |
           set -euo pipefail
           BASE=https://jevimvoos-ia-2.jeverson-lima.workers.dev
