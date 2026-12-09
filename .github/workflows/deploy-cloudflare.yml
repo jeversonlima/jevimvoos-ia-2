@@ -42,6 +42,41 @@ jobs:
           fi
           echo "Cloudflare credentials are present."
 
+
+      - name: Verify Duffel live secret in GitHub Actions
+        shell: bash
+        env:
+          DUFFEL_API_TOKEN: ${{ secrets.DUFFEL_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DUFFEL_API_TOKEN:-}" ]]; then
+            echo "DUFFEL_API_TOKEN não está configurado nos Secrets do GitHub Actions."
+            exit 1
+          fi
+          if [[ "${DUFFEL_API_TOKEN}" != duffel_live_* ]]; then
+            echo "O secret DUFFEL_API_TOKEN do GitHub Actions não tem prefixo live."
+            exit 1
+          fi
+          echo "Secret Duffel live do GitHub Actions presente e com ambiente correto (valor oculto)."
+
+      - name: Verify Duffel live secret binding on production Worker
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx wrangler secret list --name jevimvoos-ia-2 > /tmp/production-secrets.json
+          node -e '
+            const fs = require("fs");
+            const secrets = JSON.parse(fs.readFileSync("/tmp/production-secrets.json", "utf8"));
+            const found = Array.isArray(secrets) && secrets.some(item => item.name === "DUFFEL_API_TOKEN");
+            console.log(found
+              ? "DUFFEL_API_TOKEN está vinculado ao Worker de produção (valor não exibido)."
+              : "DUFFEL_API_TOKEN NÃO está vinculado ao Worker de produção.");
+            if (!found) process.exit(1);
+          '
+
       - name: Run automated tests
         run: npm test
 

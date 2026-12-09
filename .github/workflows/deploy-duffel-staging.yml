@@ -1,0 +1,219 @@
+name: Deploy JevimVoos Duffel Staging
+
+on:
+  push:
+    branches:
+      - feature/duffel-baggage-test-integration
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jevimvoos-duffel-staging
+  cancel-in-progress: false
+
+jobs:
+  validate-and-deploy-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Validate Worker syntax
+        run: node --check src/index.js
+
+      - name: Deploy only to staging Worker
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --name jevimvoos-ia-2-staging
+
+      - name: Verify Duffel secret binding on staging Worker
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx wrangler secret list --name jevimvoos-ia-2-staging > /tmp/staging-secrets.json
+          node -e '
+            const fs = require("fs");
+            const secrets = JSON.parse(fs.readFileSync("/tmp/staging-secrets.json", "utf8"));
+            const found = Array.isArray(secrets) && secrets.some(item => item.name === "DUFFEL_API_TOKEN");
+            console.log(found
+              ? "DUFFEL_API_TOKEN está vinculado ao Worker de staging (valor não exibido)."
+              : "DUFFEL_API_TOKEN NÃO está vinculado ao Worker de staging.");
+            if (!found) process.exit(1);
+          '
+
+      - name: Smoke test Duffel test API using Worker secret
+        shell: bash
+        run: |
+          set -euo pipefail
+          http_code="$(curl --silent --show-error \
+            --output /tmp/duffel-response.json \
+            --write-out '%{http_code}' \
+            -X POST "https://jevimvoos-ia-2-staging.jeverson-lima.workers.dev/api/flights/compare-test" \
+            -H "content-type: application/json" \
+            --data '{"origin":"BTS","destination":"ABV","trip_type":"one-way","departure_date":"2027-01-15","adults":1,"children":0,"travel_class":"economy"}')"
+          HTTP_CODE="$http_code" node -e '
+            const fs = require("fs");
+            let d = {};
+            try { d = JSON.parse(fs.readFileSync("/tmp/duffel-response.json", "utf8")); }
+            catch { d = { message: "Worker retornou corpo não JSON." }; }
+            const result = {
+              http_status: Number(process.env.HTTP_CODE),
+              ok: d.ok ?? false,
+              status: d.status ?? null,
+              provider: d.provider ?? null,
+              message: d.message ?? null,
+              error: d.error ?? null,
+              environment: d.environment ?? null,
+              offer_request_id: d.offer_request_id ?? null,
+              count: d.count ?? null,
+              comparator: d.comparator ?? null,
+              test_mode: d.test_mode ?? false,
+              results: d.results?.map(o => ({
+                id: o.id, airline: o.airline, price: o.price,
+                currency: o.currency, total_duration_minutes: o.total_duration_minutes,
+                stops: o.stops, balance_score: o.balance_score,
+                baggage: o.baggage
+              })) ?? []
+            };
+            console.log(JSON.stringify(result, null, 2));
+            if (result.http_status >= 400 || !result.ok || result.environment !== "test" || result.test_mode !== true || result.comparator !== "JevimVoos IA" || !Array.isArray(d.results)) process.exit(1);
+          '
+          round_trip_code="$(curl --silent --show-error \
+            --output /tmp/duffel-round-trip-response.json \
+            --write-out '%{http_code}' \
+            -X POST "https://jevimvoos-ia-2-staging.jeverson-lima.workers.dev/api/flights/compare-test" \
+            -H "content-type: application/json" \
+            --data '{"origin":"BTS","destination":"ABV","trip_type":"round-trip","departure_date":"2027-01-15","return_date":"2027-01-22","adults":2,"children":0,"travel_class":"business","flexibility_days":0}')"
+          HTTP_CODE="$round_trip_code" node -e '
+            const fs = require("fs");
+            let d = {};
+            try { d = JSON.parse(fs.readFileSync("/tmp/duffel-round-trip-response.json", "utf8")); }
+            catch { d = { message: "Worker retornou corpo não JSON." }; }
+            const result = {
+              http_status: Number(process.env.HTTP_CODE),
+              ok: d.ok ?? false,
+              environment: d.environment ?? null,
+              test_mode: d.test_mode ?? false,
+              trip_type: d.search?.tripType ?? null,
+              passenger_count: d.search ? d.search.adults + d.search.children : null,
+              travel_class: d.search?.travelClass ?? null,
+              count: d.count ?? null,
+              baggage_status: d.results?.[0]?.baggage?.baggage_status ?? null,
+              baggage_by_offer: (d.results || []).map(offer => ({
+                slices: (offer.baggage?.slices || []).map(slice => ({
+                  slice_index: slice.slice_index,
+                  origin: slice.origin,
+                  destination: slice.destination,
+                  segments: (slice.segments || []).map(segment => ({
+                    segment_id: segment.segment_id,
+                    passenger_count: (segment.passengers || []).length,
+                    passengers: (segment.passengers || []).map(passenger => ({
+                      passenger_id: passenger.passenger_id,
+                      fare_brand: passenger.fare_brand,
+                      baggage_items: (passenger.baggage || []).map(item => ({
+                        type: item.type, quantity: item.quantity, weight: item.weight
+                      }))
+                    }))
+                  }))
+                }))
+              }))
+            };
+            console.log("Round-trip / 2 adults / business / baggage per passenger and leg:", JSON.stringify(result));
+            if (result.http_status >= 400 || !result.ok || result.environment !== "test" || result.test_mode !== true) process.exit(1);
+            const offers = d.results || [];
+            if (offers.length) {
+              const legs = offers[0].baggage?.slices || [];
+              if (legs.length !== 2) {
+                console.error("INCONCLUSIVO: oferta não apresentou exatamente dois trechos de bagagem.");
+                process.exit(1);
+              }
+              for (const leg of legs) for (const segment of leg.segments || []) {
+                if ((segment.passengers || []).length !== 2) {
+                  console.error("INCONCLUSIVO: a oferta não apresentou os dois passageiros em cada segmento.");
+                  process.exit(1);
+                }
+              }
+            } else {
+              console.log("INCONCLUSIVO: Duffel não retornou oferta de ida e volta para este cenário.");
+            }
+          '
+
+      - name: Verify round-trip variation with one adult in economy
+        shell: bash
+        run: |
+          set -euo pipefail
+          code="$(curl --silent --show-error --output /tmp/duffel-round-trip-economy.json --write-out '%{http_code}' -X POST "https://jevimvoos-ia-2-staging.jeverson-lima.workers.dev/api/flights/compare-test" -H "content-type: application/json" --data '{"origin":"BTS","destination":"ABV","trip_type":"round-trip","departure_date":"2027-01-15","return_date":"2027-01-22","adults":1,"children":0,"travel_class":"economy","flexibility_days":0}')"
+          HTTP_CODE="$code" node -e '
+            const fs = require("fs");
+            const d = JSON.parse(fs.readFileSync("/tmp/duffel-round-trip-economy.json", "utf8"));
+            const offers = d.results || [];
+            const summary = {
+              http_status: Number(process.env.HTTP_CODE),
+              environment: d.environment,
+              test_mode: d.test_mode,
+              trip_type: d.search?.tripType,
+              adults: d.search?.adults,
+              travel_class: d.search?.travelClass,
+              offers: offers.length,
+              currencies: [...new Set(offers.map(o => o.currency).filter(Boolean))],
+              baggage_slices: offers.map(o => (o.baggage?.slices || []).length)
+            };
+            console.log("Round-trip / 1 adult / economy variation:", JSON.stringify(summary));
+            if (summary.http_status >= 400 || !d.ok || d.environment !== "test" || d.test_mode !== true) process.exit(1);
+            if (!offers.length) console.log("INCONCLUSIVO: sem oferta para esta variação nesta rota/data.");
+          '
+
+      - name: Homologate all four cabin classes against Duffel test API
+        shell: bash
+        run: |
+          set -euo pipefail
+          for cabin in economy premium_economy business first; do
+            body="$(CABIN="$cabin" node -e 'process.stdout.write(JSON.stringify({origin:"BTS",destination:"ABV",trip_type:"one-way",departure_date:"2027-01-15",adults:2,children:0,travel_class:process.env.CABIN,flexibility_days:0}))')"
+            code="$(curl --silent --show-error --output "/tmp/duffel-$cabin.json" --write-out '%{http_code}' -X POST "https://jevimvoos-ia-2-staging.jeverson-lima.workers.dev/api/flights/compare-test" -H "content-type: application/json" --data "$body")"
+            HTTP_CODE="$code" CABIN="$cabin" FILE="/tmp/duffel-$cabin.json" node -e '
+              const fs = require("fs");
+              const d = JSON.parse(fs.readFileSync(process.env.FILE, "utf8"));
+              const offers = d.results || [];
+              const observedClasses = [...new Set(offers.flatMap(o => (o.slices || []).flatMap(s => (s.segments || []).map(seg => seg.travel_class).filter(Boolean))))];
+              const summary = {
+                requested_class: process.env.CABIN,
+                http_status: Number(process.env.HTTP_CODE),
+                environment: d.environment ?? null,
+                offers: offers.length,
+                observed_segment_classes: observedClasses,
+                currencies: [...new Set(offers.map(o => o.currency).filter(Boolean))],
+                baggage: offers.map(o => ({
+                  slices: (o.baggage?.slices || []).length,
+                  segments: (o.baggage?.slices || []).reduce((n, s) => n + s.segments.length, 0),
+                  passengers_with_baggage: (o.baggage?.slices || []).flatMap(s => s.segments).reduce((n, seg) => n + seg.passengers.filter(p => p.baggage.length).length, 0)
+                }))
+              };
+              console.log("Duffel real test-mode cabin-class check:", JSON.stringify(summary));
+              if (summary.http_status >= 400 || d.environment !== "test" || d.test_mode !== true) process.exit(1);
+              if (offers.length && observedClasses.some(value => value !== process.env.CABIN)) {
+                console.error("A oferta retornou classe diferente da solicitada; revisão necessária.");
+                process.exit(1);
+              }
+              if (!offers.length) console.log("INCONCLUSIVO: Duffel não retornou ofertas para esta classe nesta rota/data.");
+            '
+          done
+
