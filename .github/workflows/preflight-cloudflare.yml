@@ -34,6 +34,17 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID"; exit 1; }
 
+      - name: Ensure SerpApi key is stored as a Cloudflare Worker secret
+        if: github.event_name == 'push'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SERPAPI_API_KEY" || { echo "::error::GitHub Actions secret SERPAPI_API_KEY is missing; no Cloudflare changes made."; exit 1; }
+          printf '%s' "$SERPAPI_API_KEY" | npx wrangler secret put SERPAPI_API_KEY --name jevimvoos-ia-2
+
       - name: Verify SerpApi secret is bound to production Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
